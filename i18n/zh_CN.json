@@ -97,7 +97,7 @@
   "newTokenNote": "生成新令牌后，使用旧令牌的 AI 将无法连接，直到你重新复制配置。",
   "port": "端口",
   "listenOn": "监听地址",
-  "bindNote": "127.0.0.1 = 仅限本机。0.0.0.0 = 整个网络，仅由令牌保护。",
+  "bindNote": "仅限 localhost。连接 WSL 请使用 WSL 访问选项，连接其他计算机请使用加密隧道。",
   "save": "保存",
   "resetDefaults": "恢复默认值",
   "reinstall": "重新安装、更新或卸载",
@@ -124,7 +124,7 @@
   "couldntToken": "无法生成新令牌：$1",
   "savedPort": "已保存。如果端口有变化，请将配置重新复制到你的 AI 中。",
   "errPort": "端口必须是 1024 到 65535 之间的数字",
-  "errBind": "监听地址必须是 IP 地址，例如 127.0.0.1 或 0.0.0.0",
+  "errBind": "监听地址必须是回环地址，例如 localhost 或 ::1",
 
   "evFailed": "$1失败：$2",
   "evHelperRunning": "辅助程序 v$1 正在运行",

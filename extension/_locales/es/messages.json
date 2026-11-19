@@ -358,7 +358,7 @@
     "message": "Escuchar en"
   },
   "bindNote": {
-    "message": "127.0.0.1 = solo esta computadora. 0.0.0.0 = toda tu red, protegida solo por el token."
+    "message": "Solo localhost. Para WSL, usa la opción de acceso a WSL. Para otra computadora, usa un túnel cifrado."
   },
   "save": {
     "message": "Guardar"
@@ -482,7 +482,7 @@
     "message": "El puerto debe ser un número entre 1024 y 65535"
   },
   "errBind": {
-    "message": "“Escuchar en” debe ser una dirección IP como 127.0.0.1 o 0.0.0.0"
+    "message": "“Escuchar en” debe ser una dirección de loopback como localhost o ::1"
   },
   "evFailed": {
     "message": "$P1$ falló: $P2$",

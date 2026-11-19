@@ -97,7 +97,7 @@
   "newTokenNote": "Un nouveau jeton bloque toutes les IA qui utilisent l’ancien jusqu’à ce que vous copiiez de nouveau la configuration.",
   "port": "Port",
   "listenOn": "Écouter sur",
-  "bindNote": "127.0.0.1 = cet ordinateur uniquement. 0.0.0.0 = tout votre réseau, protégé uniquement par le jeton.",
+  "bindNote": "Localhost uniquement. Pour WSL, utilisez l’option d’accès WSL. Pour un autre ordinateur, utilisez un tunnel chiffré.",
   "save": "Enregistrer",
   "resetDefaults": "Rétablir les valeurs par défaut",
   "reinstall": "Réinstaller, mettre à jour ou désinstaller",
@@ -124,7 +124,7 @@
   "couldntToken": "Impossible de créer un nouveau jeton : $1",
   "savedPort": "Enregistré. Si le port a changé, copiez de nouveau la configuration dans votre IA.",
   "errPort": "Le port doit être un nombre entre 1024 et 65535",
-  "errBind": "« Écouter sur » doit être une adresse IP comme 127.0.0.1 ou 0.0.0.0",
+  "errBind": "« Écouter sur » doit être une adresse de bouclage comme localhost ou ::1",
 
   "evFailed": "Échec ($1) : $2",
   "evHelperRunning": "Assistant v$1 en cours d’exécution",

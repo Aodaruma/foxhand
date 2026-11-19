@@ -339,7 +339,9 @@ to 1000 keys. `area: "local"` and `"session"` read and write the page's own
 
 ## Limits and safety
 
-- **Local only by default.** The helper binds `127.0.0.1`. Every MCP request
+- **Localhost only.** The main HTTP listener refuses LAN and wildcard bind
+  addresses. Use the explicit WSL option for the local WSL adapter, or an
+  encrypted tunnel for access from another computer. Every MCP request
   needs the 256-bit bearer token, compared in constant time. Rotate the token
   in Settings (**New**) and re-copy the config.
 - **Browser checks.** Requests with a foreign `Host` or `Origin` header get a

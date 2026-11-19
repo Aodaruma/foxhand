@@ -358,7 +358,7 @@
     "message": "Listen on"
   },
   "bindNote": {
-    "message": "127.0.0.1 = this computer only. 0.0.0.0 = your whole network, protected only by the token."
+    "message": "Localhost only. For WSL, use the WSL access option. For another computer, use an encrypted tunnel."
   },
   "save": {
     "message": "Save"
@@ -482,7 +482,7 @@
     "message": "Port must be a number between 1024 and 65535"
   },
   "errBind": {
-    "message": "Listen on must be an IP address like 127.0.0.1 or 0.0.0.0"
+    "message": "Listen on must be a loopback address such as localhost or ::1"
   },
   "evFailed": {
     "message": "$P1$ failed: $P2$",

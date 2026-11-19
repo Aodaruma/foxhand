@@ -5,6 +5,7 @@
 
 import express, { type NextFunction, type Request, type Response } from "express";
 import { createServer, type Server } from "node:http";
+import { isIP } from "node:net";
 import os from "node:os";
 import { VERSION } from "@webmcp-controller/shared";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -42,7 +43,8 @@ const urlFor = (host: string, port: number): string =>
   `http://${host.includes(":") ? `[${host}]` : host}:${port}/mcp`;
 
 const LOOPBACK_NAMES = new Set(["127.0.0.1", "localhost", "::1"]);
-const isLoopbackBind = (bind: string): boolean => LOOPBACK_NAMES.has(bind) || bind.startsWith("127.");
+const isLoopbackBind = (bind: string): boolean =>
+  LOOPBACK_NAMES.has(bind) || (isIP(bind) === 4 && bind.startsWith("127."));
 
 /**
  * Hostname part of a Host header value ("[::1]:8901" -> "::1"), or "" if it isn't a
@@ -225,6 +227,13 @@ export class McpHttp {
       extraUrls: [],
       error: "",
     };
+
+    if (!isLoopbackBind(config.bind)) {
+      this.state.url = "";
+      this.state.error = "Plain HTTP can only listen on localhost. Use the WSL access option for WSL, or an encrypted tunnel for another computer.";
+      this.emit();
+      return;
+    }
 
     const { srv, err } = await this.listenOne(app, config.port, config.bind);
     if (!srv) {

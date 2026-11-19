@@ -2,6 +2,8 @@
 // messaging framing as a fake add-on, and to its HTTP endpoint as a harness.
 //   node test/host.mjs                       (helper = node mcp-server/dist/host.js)
 //   node test/host.mjs path/to/webmcp-host   (test a compiled helper)
+import { McpHttp } from "../mcp-server/dist/http.js";
+import { ExtensionBridge } from "../mcp-server/dist/bridge/bridge.js";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -234,6 +236,41 @@ if (process.platform === "linux") {
   post(config(BUSY));
   for (let t = 0; t < 3000; t += 50) { st = lastStatus(); if (st?.port === BUSY && st.listening) break; await sleep(50); }
 }
+
+// A bearer token does not protect cleartext HTTP credentials on a LAN.
+for (const bind of ['0.0.0.0', '::', '192.0.2.1', '::ffff:192.0.2.1', '127.attacker.invalid', '2130706433', '0x7f000001']) {
+  const deniedPort = BASE + 20;
+  post({ hostConfig: { ...config(deniedPort).hostConfig, bind } });
+  for (let t = 0; t < 3000; t += 25) {
+    st = lastStatus();
+    if (st?.port === deniedPort && st.bind === bind && (st.listening || st.error)) break;
+    await sleep(25);
+  }
+  check(`plain HTTP refuses non-loopback bind ${bind}`, !st?.listening && !st?.url && /localhost/.test(st?.error ?? ''), JSON.stringify(st && { listening: st.listening, error: st.error }));
+}
+check('unsafe reconfiguration closes the previous listener', !(await portOpen(BUSY)));
+post(config(BUSY));
+for (let t = 0; t < 3000; t += 25) { st = lastStatus(); if (st?.port === BUSY && st.listening) break; await sleep(25); }
+r = await call(BUSY, 'tab_query');
+check('localhost still works after rejected settings', /example\.com/.test(resultText(r)), resultText(r));
+
+// The explicit same-machine WSL adapter path remains separate from arbitrary LAN binds.
+let wslAdapters = ['127.0.0.2'];
+const wslHttp = new McpHttp(new ExtensionBridge(), () => wslAdapters);
+const wslConfig = { port: BASE + 30, bind: '127.0.0.1', token: TOKEN, confirmDestructive: true, cmdTimeoutMs: 30000, allowWsl: false };
+try {
+  await wslHttp.apply(wslConfig);
+  check('WSL adapter is off by default', wslHttp.status.listening && wslHttp.status.extraUrls.length === 0);
+  await wslHttp.apply({ ...wslConfig, allowWsl: true });
+  check('explicit WSL adapter access still works', wslHttp.status.extraUrls.includes(`http://127.0.0.2:${wslConfig.port}/mcp`));
+  r = await req(wslConfig.port, { addr: '127.0.0.2', body: list });
+  check('WSL listener keeps bearer auth and Host checks', r.status === 200, String(r.status));
+  r = await req(wslConfig.port, { addr: '127.0.0.2', headers: { authorization: 'Bearer wrong' }, body: list });
+  check('WSL listener rejects a wrong bearer', r.status === 401, String(r.status));
+  wslAdapters = [];
+  await wslHttp.reconcile();
+  check('disappearing WSL adapter is removed', wslHttp.status.extraUrls.length === 0);
+} finally { await wslHttp.stop(); }
 
 // Junk from the extension (wrong shapes) is ignored without breaking the stream.
 post({ hello: { extensionId: 5 } });
