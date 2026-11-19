@@ -97,7 +97,7 @@
   "newTokenNote": "Ein neues Token sperrt jede KI mit dem alten Token aus, bis Sie die Konfiguration erneut kopieren.",
   "port": "Port",
   "listenOn": "Lauschen auf",
-  "bindNote": "127.0.0.1 = nur dieser Computer. 0.0.0.0 = Ihr ganzes Netzwerk, nur durch das Token geschützt.",
+  "bindNote": "Nur localhost. Verwenden Sie für WSL die WSL-Zugriffsoption und für einen anderen Computer einen verschlüsselten Tunnel.",
   "save": "Speichern",
   "resetDefaults": "Auf Standardwerte zurücksetzen",
   "reinstall": "Neu installieren, aktualisieren oder deinstallieren",
@@ -124,7 +124,7 @@
   "couldntToken": "Neues Token konnte nicht erstellt werden: $1",
   "savedPort": "Gespeichert. Wenn sich der Port geändert hat, kopieren Sie die Konfiguration erneut in Ihre KI.",
   "errPort": "Der Port muss eine Zahl zwischen 1024 und 65535 sein",
-  "errBind": "„Lauschen auf“ muss eine IP-Adresse wie 127.0.0.1 oder 0.0.0.0 sein",
+  "errBind": "„Lauschen auf“ muss eine Loopback-Adresse wie localhost oder ::1 sein",
 
   "evFailed": "Fehlgeschlagen ($1): $2",
   "evHelperRunning": "Hilfs-App v$1 läuft",

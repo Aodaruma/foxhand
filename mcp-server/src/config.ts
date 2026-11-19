@@ -2,7 +2,7 @@
 export interface ServerConfig {
   /** Port for the MCP Streamable-HTTP endpoint. Default 8901. */
   port: number;
-  /** Listen address. Default 127.0.0.1. */
+  /** Loopback listen address. Default 127.0.0.1; LAN/wildcard binds are refused. */
   bind: string;
   /** Bearer token required from MCP clients. */
   token: string;

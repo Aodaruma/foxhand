@@ -358,7 +358,7 @@
     "message": "监听地址"
   },
   "bindNote": {
-    "message": "127.0.0.1 = 仅限本机。0.0.0.0 = 整个网络，仅由令牌保护。"
+    "message": "仅限 localhost。连接 WSL 请使用 WSL 访问选项，连接其他计算机请使用加密隧道。"
   },
   "save": {
     "message": "保存"
@@ -482,7 +482,7 @@
     "message": "端口必须是 1024 到 65535 之间的数字"
   },
   "errBind": {
-    "message": "监听地址必须是 IP 地址，例如 127.0.0.1 或 0.0.0.0"
+    "message": "监听地址必须是回环地址，例如 localhost 或 ::1"
   },
   "evFailed": {
     "message": "$P1$失败：$P2$",

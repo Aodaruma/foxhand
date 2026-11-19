@@ -97,7 +97,7 @@
   "newTokenNote": "Un token nuevo deja fuera a todas las IA que usan el anterior hasta que vuelvas a copiar la configuración.",
   "port": "Puerto",
   "listenOn": "Escuchar en",
-  "bindNote": "127.0.0.1 = solo esta computadora. 0.0.0.0 = toda tu red, protegida solo por el token.",
+  "bindNote": "Solo localhost. Para WSL, usa la opción de acceso a WSL. Para otra computadora, usa un túnel cifrado.",
   "save": "Guardar",
   "resetDefaults": "Restablecer valores predeterminados",
   "reinstall": "Reinstalar, actualizar o desinstalar",
@@ -124,7 +124,7 @@
   "couldntToken": "No se pudo crear un token nuevo: $1",
   "savedPort": "Guardado. Si cambió el puerto, vuelve a copiar la configuración en tu IA.",
   "errPort": "El puerto debe ser un número entre 1024 y 65535",
-  "errBind": "“Escuchar en” debe ser una dirección IP como 127.0.0.1 o 0.0.0.0",
+  "errBind": "“Escuchar en” debe ser una dirección de loopback como localhost o ::1",
 
   "evFailed": "$1 falló: $2",
   "evHelperRunning": "App auxiliar v$1 en ejecución",

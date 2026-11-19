@@ -229,7 +229,7 @@ export interface HostConfigMessage {
     token: string;
     /** HTTP port for MCP. Default 8901. */
     port: number;
-    /** Listen address. Default 127.0.0.1; 0.0.0.0 exposes it to the LAN/WSL NAT. */
+    /** Loopback listen address. Default 127.0.0.1; use allowWsl for the WSL adapter. */
     bind: string;
     /** Require confirm:true for destructive tools. Default true. */
     confirmDestructive?: boolean;

@@ -25,7 +25,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) failures += 1;
 };
 
-let store = { mcpPort: PORT }, missing = process.env.MISSING === "1", child;
+let store = { mcpPort: PORT, mcpBind: '0.0.0.0' }, missing = process.env.MISSING === "1", child;
 function connectNative(name) {
   const onMessage = ev(), onDisconnect = ev();
   const port = { onMessage, onDisconnect, error: null, postMessage() {}, disconnect() { child?.kill(); } };
@@ -95,10 +95,11 @@ const waitFor = async (pred, ms = 5000) => {
   return st;
 };
 
-let st = await waitFor((s) => s.listening || s.hostMissing);
+let st = await waitFor((s) => s.listening || s.hostMissing || !!s.host?.error);
 if (missing) {
   check("helper missing is reported", st.hostMissing === true && !st.listening);
   missing = false; // the user ran the install command
+  await ask({ type: 'set-config', bind: 'localhost' });
   await ask({ type: "probe" });
   st = await waitFor((s) => s.listening);
   check("probe picks up a freshly installed helper", st.listening, st.url);
@@ -106,6 +107,9 @@ if (missing) {
   process.exit(failures ? 1 : 0);
 }
 
+check('saved LAN bind is retained but never starts listening', store.mcpBind === '0.0.0.0' && !st.listening && /localhost/.test(st.host?.error ?? ''), st.lastError);
+await ask({ type: 'set-config', bind: 'localhost' });
+st = await waitFor((s) => s.listening);
 check("helper starts and listens", st.listening, st.url || st.lastError);
 check("versions match", st.compat.state === "ok", JSON.stringify(st.compat));
 check("helper reports protocol", st.host.protocol === 1);
@@ -231,6 +235,10 @@ await ask({ type: "set-config", port: port2, bind: "127.0.0.1" });
 st = await waitFor((s) => s.listening && s.url.includes(":" + port2));
 check("port change", st.url.includes(":" + port2) && (await tool("tab_query")).status === 200, st.url);
 check("bad port rejected", !!(await ask({ type: "set-config", port: 80 })).error);
+for (const bind of ['0.0.0.0', '::', '192.0.2.1', '127.attacker.invalid', '127.00.0.1', '0x7f000001']) {
+  const rejected = await ask({ type: 'set-config', port: port2 + 1, bind });
+  check(`settings refuse non-loopback bind ${bind} without partial changes`, rejected?.field === 'bind' && store.mcpPort === port2 && store.mcpBind === '127.0.0.1');
+}
 check("settings tab is answered", !!(await ask({ type: "get-status" }))?.token);
 check("popup is answered", !!(await askAs({ id: EXT_ID, url: "moz-extension://test-uuid/popup.html" }, { type: "get-status" }))?.token);
 check("content script is ignored", (await askAs({ id: EXT_ID, url: "https://example.com/", tab: { id: 1 } }, { type: "regenerate-token" })) === undefined);

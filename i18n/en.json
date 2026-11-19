@@ -97,7 +97,7 @@
   "newTokenNote": "A new token locks out every AI using the old one until you copy the config again.",
   "port": "Port",
   "listenOn": "Listen on",
-  "bindNote": "127.0.0.1 = this computer only. 0.0.0.0 = your whole network, protected only by the token.",
+  "bindNote": "Localhost only. For WSL, use the WSL access option. For another computer, use an encrypted tunnel.",
   "save": "Save",
   "resetDefaults": "Reset to defaults",
   "reinstall": "Reinstall, update or uninstall",
@@ -124,7 +124,7 @@
   "couldntToken": "Couldn’t make a new token: $1",
   "savedPort": "Saved. Copy the config into your AI again if the port changed.",
   "errPort": "Port must be a number between 1024 and 65535",
-  "errBind": "Listen on must be an IP address like 127.0.0.1 or 0.0.0.0",
+  "errBind": "Listen on must be a loopback address such as localhost or ::1",
 
   "evFailed": "$1 failed: $2",
   "evHelperRunning": "Helper v$1 running",

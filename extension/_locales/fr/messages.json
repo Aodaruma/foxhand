@@ -358,7 +358,7 @@
     "message": "Écouter sur"
   },
   "bindNote": {
-    "message": "127.0.0.1 = cet ordinateur uniquement. 0.0.0.0 = tout votre réseau, protégé uniquement par le jeton."
+    "message": "Localhost uniquement. Pour WSL, utilisez l’option d’accès WSL. Pour un autre ordinateur, utilisez un tunnel chiffré."
   },
   "save": {
     "message": "Enregistrer"
@@ -482,7 +482,7 @@
     "message": "Le port doit être un nombre entre 1024 et 65535"
   },
   "errBind": {
-    "message": "« Écouter sur » doit être une adresse IP comme 127.0.0.1 ou 0.0.0.0"
+    "message": "« Écouter sur » doit être une adresse de bouclage comme localhost ou ::1"
   },
   "evFailed": {
     "message": "Échec ($P1$) : $P2$",

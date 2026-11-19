@@ -1856,6 +1856,12 @@ function validBind(v) {
   return parts.length === 4 && parts.every(function (o) { return /^\d{1,3}$/.test(o) && Number(o) <= 255; }) ? s : '';
 }
 
+function loopbackBind(v) {
+  var s = validBind(v);
+  if (s === '::1') return s;
+  return s.indexOf('127.') === 0 && s.split('.').every(function (o) { return String(Number(o)) === o; }) ? s : '';
+}
+
 async function loadConfig() {
   var got = {};
   try {
@@ -1969,7 +1975,7 @@ if (B.runtime && B.runtime.onMessage) {
       var data = {};
       var p = msg.port !== undefined ? validPort(msg.port) : 0;
       if (msg.port !== undefined && !p) return Promise.resolve({ error: t('errPort'), field: 'port' });
-      var b = msg.bind !== undefined ? validBind(msg.bind) : '';
+      var b = msg.bind !== undefined ? loopbackBind(msg.bind) : '';
       if (msg.bind !== undefined && !b) return Promise.resolve({ error: t('errBind'), field: 'bind' });
       if (p) data.mcpPort = p;
       if (b) data.mcpBind = b;
