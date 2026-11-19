@@ -9,6 +9,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PROTOCOL } from "../shared/dist/protocol.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const hostCmd = process.argv.length > 2 ? process.argv.slice(2) : [process.execPath, path.join(root, "mcp-server/dist/host.js")];
@@ -24,7 +25,7 @@ const check = (name, ok, extra = "") => {
 
 // The helper logs into its install folder: keep that out of the real one.
 const dataHome = fs.mkdtempSync(path.join(os.tmpdir(), "webmcp-test-"));
-const env = { ...process.env, XDG_DATA_HOME: dataHome };
+const env = { ...process.env, XDG_DATA_HOME: dataHome, ...(process.platform === "win32" ? { LOCALAPPDATA: dataHome } : {}) };
 const LOG = path.join(dataHome, "foxhand", "foxhand-host.log");
 const readLog = () => { try { return fs.readFileSync(LOG, "utf8"); } catch { return ""; } };
 
@@ -84,7 +85,7 @@ const portOpen = (port) => new Promise((resolve) => {
   s.on("error", () => resolve(false));
 });
 
-post(hello(1));
+post(hello(PROTOCOL));
 
 // Rapid reconfiguration: only the last settings should end up listening.
 const ports = [BASE, BASE + 1, BASE + 2, BASE + 3];
@@ -169,12 +170,41 @@ check("notifications/cancelled cancels the command in Firefox", !!cancel);
 const slowRes = await Promise.race([slow, sleep(3000).then(() => null)]);
 check("cancelled request finishes promptly", slowRes !== null);
 
+// The helper enforces Pause even if an extension still sends events.
+post({ event: 'tab.updated', data: { tabId: 1, url: 'https://private.test/before-pause' } });
+await sleep(50);
+const waitingEvent = call(PORT, 'event_wait', { types: ['tab.updated'], timeoutMs: 1000 }, 81);
+await sleep(100);
+post({ hostConfig: { ...config(PORT).hostConfig, paused: true } });
+const pausedWait = await Promise.race([waitingEvent, sleep(500).then(() => null)]);
+check('Pause cancels a host-side event wait promptly', pausedWait !== null && /PAUSED/.test(resultText(pausedWait)), pausedWait && resultText(pausedWait));
+post({ event: 'tab.updated', data: { tabId: 1, url: 'https://private.test/while-paused' } });
+post({ event: 'download.done', data: { url: 'https://private.test/file', filename: '/private/file' } });
+r = await call(PORT, 'event_wait', { types: ['tab.updated', 'download.done'], afterSeq: 0, timeoutMs: 1000 });
+check('paused host refuses buffered and new event reads', /PAUSED/.test(resultText(r)), resultText(r));
+r = await call(PORT, 'tab_query');
+check('paused host refuses commands too', /PAUSED/.test(resultText(r)), resultText(r));
+post(config(PORT));
+r = await call(PORT, 'event_wait', { types: ['tab.updated', 'download.done'], afterSeq: 0, timeoutMs: 1000 });
+check('Resume cannot replay events from before or during Pause', /TIMEOUT/.test(resultText(r)), resultText(r));
+const resumedEvent = call(PORT, 'event_wait', { types: ['tab.updated'], timeoutMs: 1000 }, 82);
+await sleep(100);
+post({ event: 'tab.updated', data: { tabId: 1, url: 'https://example.com/resumed' } });
+check('host events work after Resume', /example.com\/resumed/.test(resultText(await resumedEvent)));
+post({ hello: { ...hello(PROTOCOL).hello, paused: true } });
+r = await call(PORT, 'event_wait', { types: ['tab.updated'], timeoutMs: 1000 });
+check('hello applies a persisted Pause before accepting events', /PAUSED/.test(resultText(r)), resultText(r));
+post(hello(PROTOCOL));
+
 // Protocol mismatch: the add-on reconnects speaking a newer protocol.
 post(hello(99));
 await sleep(200);
 r = await call(PORT, "tab_query");
 check("protocol mismatch refuses commands", /PROTOCOL_MISMATCH/.test(resultText(r)) && /update the helper/.test(resultText(r)), resultText(r));
-post(hello(1));
+post(hello(PROTOCOL - 1));
+r = await call(PORT, "event_wait", { types: ["tab.updated"], afterSeq: 0, timeoutMs: 1000 });
+check("old add-on cannot bypass Pause through host events", /PROTOCOL_MISMATCH/.test(resultText(r)) && /update the Foxhand add-on/.test(resultText(r)), resultText(r));
+post(hello(PROTOCOL));
 await sleep(200);
 r = await call(PORT, "tab_query");
 check("matching protocol works again", /example\.com/.test(resultText(r)), resultText(r));

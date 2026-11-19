@@ -5,6 +5,7 @@
 //   node test/e2e.mjs path/to/webmcp-host   (test a compiled helper)
 //   MISSING=1 node test/e2e.mjs             (helper-not-installed flow)
 import { getMessage } from "./i18n-mock.mjs";
+import { PROTOCOL } from "../shared/dist/protocol.js";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -59,6 +60,7 @@ const COOKIES = [
 ];
 const extraTabs = [];
 const onMsg = ev();
+let downloadSearch = async () => [{ filename: '/downloads/private.txt', url: 'https://private.test/file', bytesReceived: 5 }];
 let pageGone = null; // (msg) => true makes the page vanish under that message, like a navigation
 const browser = {
   i18n: { getMessage, getUILanguage: () => "en" },
@@ -81,7 +83,7 @@ const browser = {
     onUpdated: ev(), onRemoved: ev(), onActivated: ev(),
   },
   cookies: { getAll: async (q) => { cookieQueries.push(JSON.parse(JSON.stringify(q))); return COOKIES; } },
-  downloads: { onChanged: ev() }, browserAction: { setBadgeText() {}, setBadgeBackgroundColor() {}, setTitle() {} },
+  downloads: { onChanged: ev(), search: (q) => downloadSearch(q) }, browserAction: { setBadgeText() {}, setBadgeBackgroundColor() {}, setTitle() {} },
 };
 const ctx = vm.createContext({ browser, console: { log() {} }, setTimeout, clearTimeout, setInterval, crypto: globalThis.crypto, Promise, Uint8Array, URL, AbortController, AbortSignal });
 vm.runInContext(fs.readFileSync(path.join(root, "extension/background.js"), "utf8"), ctx);
@@ -108,7 +110,7 @@ if (missing) {
 
 check("helper starts and listens", st.listening, st.url || st.lastError);
 check("versions match", st.compat.state === "ok", JSON.stringify(st.compat));
-check("helper reports protocol", st.host.protocol === 1);
+check("helper reports protocol", st.host.protocol === PROTOCOL);
 check("cursor on by default", st.showCursor === true);
 
 const mcp = async (method, params, token = st.token, url = st.url) => {
@@ -245,6 +247,49 @@ check("rapid port changes end on the last one", st.url.includes(":" + quick[2]) 
 await ask({ type: "reconnect" });
 st = await waitFor((s) => s.listening && s.connectedAt);
 check("reconnect", st.listening && (await tool("tab_query")).status === 200);
+
+// Pause covers host-side event waits, buffered events and delayed browser API results too.
+const eventArgs = { types: ['tab.updated', 'tab.removed', 'tab.activated', 'download.done'], timeoutMs: 1000 };
+const navigateEvent = (url) => browser.tabs.onUpdated.fire(TAB.id, { url }, { ...TAB, url });
+let eventWait = tool('event_wait', eventArgs);
+await sleep(100);
+navigateEvent('https://example.com/before-pause');
+let eventResult = await eventWait;
+const eventSeq = JSON.parse(text(eventResult)).seq;
+check('events work before Pause', /before-pause/.test(text(eventResult)) && eventSeq > 0, text(eventResult));
+navigateEvent('https://private.test/buffered-before-pause');
+await tool('tab_query'); // Round-trip barrier: the event reached the helper.
+let finishDownload;
+downloadSearch = () => new Promise((resolve) => { finishDownload = resolve; });
+browser.downloads.onChanged.fire({ id: 1, state: { current: 'complete' } });
+for (let t = 0; t < 1000 && !finishDownload; t += 10) await sleep(10);
+eventWait = tool('event_wait', eventArgs);
+await sleep(100);
+await ask({ type: 'set-paused', paused: true });
+eventResult = await Promise.race([eventWait, sleep(500).then(() => null)]);
+check('Pause cancels an existing event wait promptly', eventResult !== null && /PAUSED/.test(text(eventResult)), eventResult && text(eventResult));
+check('Pause still rejects normal commands', /PAUSED/.test(text(await tool('tab_query'))));
+navigateEvent('https://private.test/while-paused');
+browser.tabs.onRemoved.fire(TAB.id, { windowId: 1 });
+browser.tabs.onActivated.fire({ tabId: TAB.id, windowId: 1 });
+downloadSearch = async () => [{ filename: '/downloads/private.txt', url: 'https://private.test/file', bytesReceived: 5 }];
+browser.downloads.onChanged.fire({ id: 2, state: { current: 'complete' } });
+eventResult = await tool('event_wait', { ...eventArgs, afterSeq: 0 });
+check('Pause rejects new waits including buffered events', /PAUSED/.test(text(eventResult)), text(eventResult));
+await ask({ type: 'reconnect' });
+st = await waitFor((s) => s.listening && s.connectedAt);
+eventResult = await tool('event_wait', eventArgs);
+check('Pause survives a helper reconnect', st.paused && /PAUSED/.test(text(eventResult)), text(eventResult));
+await ask({ type: 'set-paused', paused: false });
+finishDownload?.([{ filename: '/downloads/late-private.txt', url: 'https://private.test/late-file', bytesReceived: 8 }]);
+eventResult = await tool('event_wait', { ...eventArgs, afterSeq: 0 });
+check('Resume cannot replay old, paused or delayed events', /TIMEOUT/.test(text(eventResult)), text(eventResult));
+check('Resume still permits normal commands', !((await tool('tab_query')).body?.result?.isError));
+eventWait = tool('event_wait', eventArgs);
+await sleep(100);
+navigateEvent('https://example.com/after-resume');
+eventResult = await eventWait;
+check('events resume for new activity', /after-resume/.test(text(eventResult)), text(eventResult));
 
 child?.kill();
 console.log(failures ? `\n${failures} failed` : "\nall passed");

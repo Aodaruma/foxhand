@@ -37,6 +37,8 @@ export interface HelloMessage {
     profile: string; // e.g. "default-release"
     firefoxVersion: string;
     capabilities: string[];
+    /** The user's persisted Pause AI state, before any events are accepted. */
+    paused?: boolean;
   };
 }
 
@@ -235,6 +237,8 @@ export interface HostConfigMessage {
     confirmDestructive?: boolean;
     /** Windows only: also listen on the WSL virtual adapter so a harness inside WSL can connect. */
     allowWsl?: boolean;
+    /** Stop commands and event delivery until the user resumes. */
+    paused?: boolean;
   };
 }
 
@@ -276,7 +280,8 @@ export function isHostConfig(m: unknown): m is HostConfigMessage {
     (c.port === undefined || typeof c.port === "number") &&
     (c.bind === undefined || isStr(c.bind)) &&
     (c.confirmDestructive === undefined || typeof c.confirmDestructive === "boolean") &&
-    (c.allowWsl === undefined || typeof c.allowWsl === "boolean")
+    (c.allowWsl === undefined || typeof c.allowWsl === "boolean") &&
+    (c.paused === undefined || typeof c.paused === "boolean")
   );
 }
 
@@ -285,7 +290,7 @@ export const NATIVE_HOST_NAME = "webmcp_controller";
 
 export const CMD_TIMEOUT_MS = 30_000;
 /** Breaking wire-protocol version; keep in sync with PROTOCOL in extension/background.js. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 export { VERSION } from "./version.js";
 
 export function isHello(m: unknown): m is HelloMessage {
@@ -297,7 +302,8 @@ export function isHello(m: unknown): m is HelloMessage {
     (h.protocol === undefined || (typeof h.protocol === "number" && Number.isInteger(h.protocol))) &&
     (h.profile === undefined || isStr(h.profile)) &&
     (h.firefoxVersion === undefined || isStr(h.firefoxVersion)) &&
-    (h.capabilities === undefined || (Array.isArray(h.capabilities) && h.capabilities.every(isStr)))
+    (h.capabilities === undefined || (Array.isArray(h.capabilities) && h.capabilities.every(isStr))) &&
+    (h.paused === undefined || typeof h.paused === "boolean")
   );
 }
 export function isResponse(m: unknown): m is BridgeResponse {

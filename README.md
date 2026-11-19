@@ -37,6 +37,9 @@ the article. The orange bubble is the AI saying what it's doing.*
 - **Pause AI.** The popup button, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd>,
   stops every command until you resume. The toolbar badge shows `II` while
   paused and an orange dot while the AI is working.
+  Event waits stop too, and events from the paused period are not replayed
+  after resuming. Update both the add-on and helper; older protocol versions
+  are refused.
 - **45 tools.** Tabs, windows, page reading, screenshots, typing, clicking,
   dragging, uploads, bookmarks, history, downloads, cookies and a persistent
   notebook for the agent.

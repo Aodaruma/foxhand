@@ -48,6 +48,8 @@ type Pending = {
   method: BridgeMethod;
 };
 
+const PAUSED_MESSAGE = "The user paused AI control in Foxhand. Ask them to resume it, then try again.";
+
 export class BridgeError extends Error {
   code: string;
   constructor(code: string, message: string) {
@@ -68,6 +70,7 @@ export class ExtensionBridge {
   /** Set when the connected add-on can't be driven (e.g. protocol mismatch). */
   private refusal: { code: string; message: string } | null = null;
   private eventSeq = 0;
+  private paused = false;
 
   /** command id -> pending resolver */
   private pending = new Map<string, Pending>();
@@ -110,6 +113,7 @@ export class ExtensionBridge {
     }
     this.socket = link;
     this.refusal = refuse ?? null;
+    this.setPaused(hello.paused === true);
     if (this.refusal) this.endEvents(this.refusal.message, this.refusal.code);
     this.info = {
       extensionId: hello.extensionId,
@@ -129,6 +133,7 @@ export class ExtensionBridge {
     this.socket = null;
     this.info = null;
     this.refusal = null;
+    this.paused = false;
     this.failPending("NOT_CONNECTED", "extension disconnected");
     this.endEvents("extension disconnected while waiting for an event");
     this.onStatusChange?.(false, null);
@@ -167,6 +172,16 @@ export class ExtensionBridge {
     this.pending.clear();
   }
 
+  /** Pause also revokes host-side waits and cached events, not only extension commands. */
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      this.failPending("PAUSED", PAUSED_MESSAGE);
+      this.endEvents(PAUSED_MESSAGE, "PAUSED");
+    }
+  }
+
   // ------------------------------------------------------------- command ---
 
   /**
@@ -198,6 +213,10 @@ export class ExtensionBridge {
       }
       if (this.refusal) {
         reject(new BridgeError(this.refusal.code, this.refusal.message));
+        return;
+      }
+      if (this.paused) {
+        reject(new BridgeError("PAUSED", PAUSED_MESSAGE));
         return;
       }
       if (signal?.aborted) {
@@ -265,6 +284,7 @@ export class ExtensionBridge {
   // --------------------------------------------------------------- event ---
 
   private dispatchEvent(evt: BridgeEvent): void {
+    if (this.paused) return;
     const record: BridgeEventRecord = { ...evt, seq: ++this.eventSeq, receivedAt: Date.now() };
     this.recentEvents.push(record);
     if (this.recentEvents.length > 200) this.recentEvents.splice(0, this.recentEvents.length - 200);
@@ -307,6 +327,7 @@ export class ExtensionBridge {
       return Promise.reject(new BridgeError("NOT_CONNECTED", "extension not connected"));
     }
     if (this.refusal) return Promise.reject(new BridgeError(this.refusal.code, this.refusal.message));
+    if (this.paused) return Promise.reject(new BridgeError("PAUSED", PAUSED_MESSAGE));
     if (signal?.aborted) return Promise.reject(new BridgeError("CANCELLED", "wait was cancelled"));
     if (opts.afterSeq !== undefined) {
       for (const r of this.recentEvents) {

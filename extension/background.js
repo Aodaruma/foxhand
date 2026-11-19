@@ -23,7 +23,7 @@ var EXT_VERSION = (function () { try { return B.runtime.getManifest().version; }
 // The ID predates the rename to Foxhand; changing it would make AMO treat this as a new add-on.
 var EXT_ID_FALLBACK = 'webmcp-controller@hamb1y.github.io';
 // Breaking wire-protocol version; keep in sync with PROTOCOL in shared/src/protocol.ts.
-var PROTOCOL = 1;
+var PROTOCOL = 2;
 
 var NATIVE_HOST = 'webmcp_controller';
 var DEFAULT_PORT = 8901;
@@ -58,6 +58,7 @@ var NO_NOTE_METHODS = /^(tab\.(create|update|navigate|close|duplicate)|nav\.|win
 
 var CFG = { token: '', port: DEFAULT_PORT, bind: DEFAULT_BIND, allowWsl: false, confirmDestructive: true, showCursor: true };
 var paused = false;        // the user paused AI control: every command is refused until they resume
+var eventGeneration = 0;   // async event data must not cross a Pause/Resume boundary
 var port = null;           // runtime.Port to the native helper
 var backoffIdx = 0;
 var connectTimer = null;
@@ -1535,7 +1536,9 @@ function send(obj) {
   try { port.postMessage(obj); } catch (e) { log('postMessage failed: ' + (e.message || e)); }
 }
 
-function sendEvent(evt) { send(evt); }
+function sendEvent(evt, generation) {
+  if (!paused && (generation === undefined || generation === eventGeneration)) send(evt);
+}
 
 async function handleIncoming(msg) {
   if (!msg || typeof msg !== 'object') return;
@@ -1644,7 +1647,8 @@ async function buildHello() {
       token: CFG.token,
       profile: 'default',
       firefoxVersion: ffVersion,
-      capabilities: CAPABILITIES.slice()
+      capabilities: CAPABILITIES.slice(),
+      paused: paused
     }
   };
 }
@@ -1656,7 +1660,8 @@ function hostConfigMessage() {
       port: CFG.port,
       bind: CFG.bind,
       allowWsl: CFG.allowWsl,
-      confirmDestructive: CFG.confirmDestructive
+      confirmDestructive: CFG.confirmDestructive,
+      paused: paused
     }
   };
 }
@@ -1816,6 +1821,8 @@ function wireTabEvents() {
     if (B.downloads && B.downloads.onChanged) {
       B.downloads.onChanged.addListener(function (delta) {
         if (delta && delta.state && delta.state.current === 'complete') {
+          if (paused) return;
+          var generation = eventGeneration;
           call(B.downloads, 'search', { id: delta.id }).then(function (found) {
             var extra = {};
             if (found && found[0]) {
@@ -1823,9 +1830,9 @@ function wireTabEvents() {
             }
             var data = { id: delta.id };
             for (var k in extra) data[k] = extra[k];
-            sendEvent({ event: 'download.done', data: data });
+            sendEvent({ event: 'download.done', data: data }, generation);
           }).catch(function () {
-            sendEvent({ event: 'download.done', data: { id: delta.id } });
+            sendEvent({ event: 'download.done', data: { id: delta.id } }, generation);
           });
         }
       });
@@ -1933,6 +1940,8 @@ function setPaused(v) {
     await call(B.storage.local, 'set', { mcpPaused: v });
     if (paused === v) return statusSnapshot();
     paused = v;
+    eventGeneration += 1;
+    send(hostConfigMessage());
     note(v ? t('evYouPaused') : t('evYouResumed'), v ? 'bad' : 'ok');
     if (v) { abortInflight(); hideCursors(); }
     updateBadge();

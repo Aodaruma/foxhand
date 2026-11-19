@@ -567,15 +567,24 @@ async function edges() {
   // Pause mid-command: the wait stops right away and later commands say why.
   await tool('tab_navigate', { tabId, url: F('/'), waitForLoad: true });
   const w = timed(() => tool('page_wait', { tabId, text: 'never appears', timeoutMs: 20000 }));
+  const ew = timed(() => tool('event_wait', { types: ['tab.updated'], tabId, timeoutMs: 20000 }));
   await sleep(700);
   await ext(`browser.runtime.sendMessage({ type: 'set-paused', paused: true })`);
   t = await w;
   ok('pausing stops a running command', t.ms < 5000 && t.isError, `${t.ms}ms ${t.text}`);
+  t = await ew;
+  ok('pausing stops an event wait', t.ms < 5000 && /PAUSED/.test(t.text), `${t.ms}ms ${t.text}`);
+  t = await tool('event_wait', { types: ['tab.updated'], afterSeq: 0, timeoutMs: 1000 });
+  ok('paused event reads are refused', /PAUSED/.test(t.text), t.text);
+  await ext(`browser.tabs.update(${tabId}, { url: ${JSON.stringify(F('/?paused'))} })`);
+  await sleep(500);
   t = await tool('tab_query');
   ok('commands while paused are refused with a reason', t.isError && /PAUSED/.test(t.text), t.text);
   await ext(`browser.runtime.sendMessage({ type: 'set-paused', paused: false })`);
   t = await tool('tab_query');
   ok('resume works', !t.isError, t.text);
+  t = await tool('event_wait', { types: ['tab.updated'], afterSeq: 0, timeoutMs: 1000 });
+  ok('Resume cannot replay paused browsing events', /TIMEOUT/.test(t.text), t.text);
 
   // A client that gives up: the command stops in Firefox too.
   const ac = new AbortController();
