@@ -199,6 +199,20 @@ check("keeps probing while missing", (await sent(page)).some((m) => m.type === "
 check("no errors while missing", page.errors.length === 0, page.errors.join("; "));
 await page.close();
 
+// Invalid saved binds and stale helper URLs must not export a bearer to the LAN.
+for (const bad of [{ bind: '0.0.0.0', url: '' }, { bind: '192.0.2.1', url: '' }, { bind: '127.0.0.1', url: 'http://192.0.2.1:8901/mcp' }]) {
+  page = await open({ ...READY, ...bad, listening: false, host: { ...READY.host, url: bad.url, error: 'Localhost only' } }, 'claude');
+  for (const kind of ['claude', 'codex', 'gemini', 'opencode', 'claude-app', 'json']) {
+    await page.locator(`label:has(input[name=kind][value="${kind}"])`).click();
+    const config = await text(page, '#cfg');
+    check(`unsafe ${bad.bind}/${bad.url} does not export ${kind} credentials`, !config.includes(READY.token) && !/Bearer|http:\/\//.test(config) && /loopback/.test(config), config);
+  }
+  await page.close();
+}
+page = await open({ ...READY, bind: '::1', url: 'http://[::1]:8901/mcp' }, 'codex');
+check('IPv6 loopback config still includes the token', (await text(page, '#cfg')).includes('http://[::1]:8901/mcp') && (await text(page, '#cfg')).includes(READY.token));
+await page.close();
+
 // ---- background ignores the page (the old sender.tab guard did this to the settings tab) ----
 page = await browser.newPage();
 await page.addInitScript(() => { window.browser = { runtime: { sendMessage: async () => undefined } }; });

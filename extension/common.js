@@ -102,9 +102,24 @@ function renderSetup(container, platform, intro, installed) {
 
 /* ------------------------------------------------------------ MCP config */
 
+function loopbackHost(host) {
+  if (host === 'localhost' || host === '::1') return true;
+  var parts = String(host).split('.');
+  return parts.length === 4 && parts[0] === '127' && parts.every(function (o) {
+    var n = Number(o);
+    return String(n) === o && n >= 0 && n <= 255;
+  });
+}
+
 function mcpUrl(st) {
-  if (st && st.url) return st.url;
-  var host = !st || st.bind === '0.0.0.0' || st.bind === '::' ? '127.0.0.1' : st.bind;
+  var host = (st && st.bind) || '127.0.0.1';
+  if (!loopbackHost(host)) return '';
+  if (st && st.url) {
+    try {
+      var url = new URL(st.url);
+      return url.protocol === 'http:' && !url.username && !url.password && loopbackHost(url.hostname.replace(/^\[|\]$/g, '')) ? st.url : '';
+    } catch (e) { return ''; }
+  }
   if (host.indexOf(':') >= 0) host = '[' + host + ']'; // IPv6 literal
   return 'http://' + host + ':' + ((st && st.port) || 8901) + '/mcp';
 }
@@ -140,6 +155,7 @@ function urlFrom(st, where, inShell) {
 
 /* Config snippet for a harness. harness: one of HARNESSES ('wsl' = old name for Claude Code in WSL). */
 function mcpConfig(st, harness, where) {
+  if (!mcpUrl(st)) return t('errBind');
   if (harness === 'wsl') { harness = 'claude'; where = 'wsl'; }
   if (HARNESSES.indexOf(harness) < 0) harness = 'json';
   if (harness === 'claude-app') where = 'local'; // the Claude app runs on the computer itself
