@@ -35,10 +35,12 @@ function valueOf(value) {
 class Bidi {
   id = 0;
   pending = new Map();
+  events = [];
   async open(url) {
     this.ws = new WebSocket(url);
     this.ws.onmessage = event => {
       const message = JSON.parse(event.data);
+      if (message.method === 'log.entryAdded') this.events.push(message.params);
       const pending = this.pending.get(message.id);
       if (!pending) return;
       this.pending.delete(message.id);
@@ -64,15 +66,19 @@ class Bidi {
   close() { this.ws?.close(); }
 }
 
-export async function launchOrganizationBrowser({ browserPath, companion = false, headful = false }) {
+export async function launchOrganizationBrowser({ browserPath, companion = false, headful = false, extensionPath = path.join(root, 'extension') }) {
   if (process.platform !== 'win32') throw new Error('This fixture currently supports Windows native host registration');
+  if (!fs.existsSync(browserPath)) throw new Error(`Browser executable not found: ${browserPath}`);
+  if (!fs.existsSync(path.join(root, 'mcp-server/dist/host.js'))) throw new Error('Run npm run build before real-browser tests');
   const taskRoot = path.join(root, '.task');
   fs.mkdirSync(taskRoot, { recursive: true });
   const task = fs.mkdtempSync(path.join(taskRoot, 'organization-live-'));
   const profile = path.join(task, 'profile');
   const stage = path.join(task, 'extension');
   fs.mkdirSync(profile);
-  fs.cpSync(path.join(root, 'extension'), stage, { recursive: true });
+  fs.cpSync(extensionPath, stage, { recursive: true });
+  const stagedManifest = JSON.parse(fs.readFileSync(path.join(stage, 'manifest.json'), 'utf8'));
+  if (stagedManifest.browser_specific_settings?.gecko?.id !== extensionId) throw new Error('Unexpected extension ID in test fixture');
   const port = await freePort();
   const bidiPort = await freePort();
   const nativeName = `foxhand_organization_test_${process.pid}_${Date.now()}`;
@@ -80,9 +86,14 @@ export async function launchOrganizationBrowser({ browserPath, companion = false
   const reg = (...args) => spawnSync('reg.exe', args, { encoding: 'utf8', windowsHide: true });
   if (reg('query', key).status === 0) throw new Error('Refusing to overwrite an existing test registration');
   const background = path.join(stage, 'background.js');
-  fs.writeFileSync(background, fs.readFileSync(background, 'utf8')
-    .replace("var NATIVE_HOST = 'webmcp_controller';", `var NATIVE_HOST = '${nativeName}';`)
-    .replace('var DEFAULT_PORT = 8901;', `var DEFAULT_PORT = ${port};`));
+  let stagedBackground = fs.readFileSync(background, 'utf8');
+  const nativeSetting = "var NATIVE_HOST = 'webmcp_controller';";
+  const portSetting = 'var DEFAULT_PORT = 8901;';
+  if (stagedBackground.split(nativeSetting).length !== 2 || stagedBackground.split(portSetting).length !== 2) {
+    throw new Error('Cannot isolate native host and port; refusing to launch the fixture');
+  }
+  stagedBackground = stagedBackground.replace(nativeSetting, `var NATIVE_HOST = '${nativeName}';`).replace(portSetting, `var DEFAULT_PORT = ${port};`);
+  fs.writeFileSync(background, stagedBackground);
   const quoteBat = text => `"${text.replaceAll('%', '%%')}"`;
   const launcher = path.join(task, 'host.bat');
   fs.writeFileSync(launcher, `@echo off\r\n${quoteBat(process.execPath)} ${quoteBat(path.join(root, 'mcp-server/dist/host.js'))} %*\r\n`);
@@ -101,6 +112,8 @@ export async function launchOrganizationBrowser({ browserPath, companion = false
     'privacy.userContext.ui.enabled': true,
     'browser.tabs.groups.enabled': true,
     'zen.welcome-screen.seen': true,
+    'devtools.console.stdout.chrome': true,
+    'devtools.console.stdout.content': true,
   };
   if (companion) Object.assign(prefs, { 'extensions.experiments.enabled': true, 'xpinstall.signatures.required': false });
   fs.writeFileSync(path.join(profile, 'user.js'), Object.entries(prefs).map(([key, value]) => `user_pref(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join('\n'));
@@ -127,6 +140,7 @@ export async function launchOrganizationBrowser({ browserPath, companion = false
       catch { candidate.close(); return false; }
     }, 60000, 'browser debugger');
     await bidi.send('session.new', { capabilities: { alwaysMatch: { unhandledPromptBehavior: { default: 'ignore' } } } });
+    await bidi.send('session.subscribe', { events: ['log.entryAdded'] });
     if (companion) await bidi.send('webExtension.install', { extensionData: { type: 'path', path: typeof companion === 'string' ? companion : path.join(root, 'zen-bridge') } });
     await bidi.send('webExtension.install', { extensionData: { type: 'path', path: stage } });
     const { context } = await bidi.send('browsingContext.create', { type: 'tab' });

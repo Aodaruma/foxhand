@@ -20,6 +20,7 @@ jobs:
       - run: node scripts/i18n.mjs --check
       - run: npm run build
       - run: npm run typecheck
+      - run: npm run test:organization
       - run: node test/cloudflare.mjs
       - run: node scripts/build-cloudflare.mjs
       - run: npx --no-install web-ext lint -s extension

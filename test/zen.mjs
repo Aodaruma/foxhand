@@ -100,7 +100,7 @@ const window = {
 const env = {
   appName: 'zen', zenVersion: '1.24.3b',
   getWindow: key => { assert.ok(key === undefined || key === 1); return window; },
-  getWindowId: () => 1, getTabId: tab => tab.id,
+  getWindowId: target => target === window ? 1 : 2, getTabId: tab => tab.id,
   getTab: key => { if (!nativeTabs.has(key)) throw new Error('No tab'); return nativeTabs.get(key); },
   maxFolderDepth: () => 5,
 };
@@ -139,6 +139,11 @@ assert.equal(originalNative.getAttribute('zen-workspace-id'), 'b'); assert.equal
 assert.ok(writes.some(item => item[0] === 'move-wrapper' && item[1] === folder.id));
 await refused('zen.folders.create', { name: 'Wrong workspace', workspaceId: 'a', tabIds: [tab.id] });
 const tab2 = makeTab({ 'zen-workspace-id': 'a' }); areas.get('a').tabsContainer.append(tab2);
+Object.defineProperty(tab2, 'ownerGlobal', { value: undefined });
+tab2.documentGlobal = window;
+const foreign = makeTab({ 'zen-workspace-id': 'a' });
+Object.defineProperty(foreign, 'ownerGlobal', { value: {} });
+await refused('zen.tabs.move', { workspaceId: 'a', tabIds: [foreign.id] });
 await refused('zen.tabs.move', { folderId: child.id, tabIds: [tab2.id, 999999] }, 'TAB_NOT_FOUND');
 await refused('zen.tabs.move', { folderId: child.id, tabIds: [tab2.id, tab2.id] });
 await refused('zen.tabs.move', { folderId: child.id, tabIds: [0] });
@@ -240,7 +245,7 @@ const backgroundBrowser = {
   runtime: {
     id: 'foxhand@aodaruma.github.io',
     getManifest: () => ({ version: '0.5.9' }), getURL: (part = '') => 'moz-extension://foxhand/' + part,
-    getBrowserInfo: async () => ({ version: '160.0.1' }), getPlatformInfo: async () => ({ os: 'win' }),
+    getBrowserInfo: async () => ({ name: 'Firefox', version: '160.0.1', zen: { version: '1.24.3b' } }), getPlatformInfo: async () => ({ os: 'win' }),
     connectNative: () => nativePort, onMessage: internalMessages,
     async sendMessage(destination, message) {
       companionRequests.push(message);

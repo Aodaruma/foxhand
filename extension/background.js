@@ -157,7 +157,7 @@ async function browserIdentity() {
   var info = {};
   try { info = await call(B.runtime, 'getBrowserInfo') || {}; } catch (e) {}
   var zenVersion = info.zen && typeof info.zen.version === 'string' ? info.zen.version : '';
-  var namedZen = /\bzen\b/i.test(String(info.name || ''));
+  var namedZen = /\bzen\b/i.test(String(info.name || '') + ' ' + String(info.vendor || ''));
   var isZen = !!zenVersion || namedZen;
   return {
     name: isZen ? 'Zen' : String(info.name || 'unknown'),
@@ -1023,9 +1023,7 @@ var TAB_GROUP_METHODS = ['tabGroups.query', 'tabGroups.group', 'tabGroups.update
 var TAB_GROUP_COLORS = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'];
 
 async function getTabGroupSupport() {
-  var info = {};
-  try { info = await call(B.runtime, 'getBrowserInfo'); } catch (e) {}
-  if ((info.zen && typeof info.zen.version === 'string') || /\bzen\b/i.test(String(info.name || '') + ' ' + String(info.vendor || ''))) {
+  if ((await browserIdentity()).isZen) {
     return { supported: false, reason: 'Zen folders have different pinning, hierarchy and workspace rules. Use the Zen folder tools instead of standard tab groups.' };
   }
   if (!B.tabGroups || !['get', 'query', 'update', 'move'].every(function (m) { return typeof B.tabGroups[m] === 'function'; }) ||
@@ -1039,10 +1037,6 @@ async function getTabGroupSupport() {
     if (!allowed) return { supported: false, reason: 'The tabGroups permission is not granted.' };
   } catch (e) { return { supported: false, reason: 'Unable to check the tabGroups permission.' }; }
   return { supported: true };
-}
-
-async function tabGroupCapabilities() {
-  return (await getTabGroupSupport()).supported ? TAB_GROUP_METHODS.slice() : [];
 }
 
 async function requireTabGroups() {
@@ -1100,9 +1094,15 @@ async function groupTabs(p) {
 /* ---------------------------------------------------------------- handlers */
 
 var handlers = {
-  'browser.info': async function () {
-    var hello = (await buildHello()).hello;
-    return { browser: hello.browser, capabilities: hello.capabilities };
+  'browser.info': async function (p, ctx) {
+    var environment = await browserEnvironment();
+    // Refresh the host's catalog after an optional adapter is enabled or disabled.
+    var hello = await buildHello(environment);
+    if (ctx && ctx.signal && ctx.signal.aborted) throw be('CANCELLED', 'Browser information request was cancelled.');
+    if (paused) throw be('PAUSED', 'The user paused AI control in Foxhand.');
+    hello.hello.paused = paused;
+    send(hello);
+    return environment;
   },
   'containers.query': async function (p, ctx) {
     var query = {};
@@ -1762,7 +1762,8 @@ function siteOf(url) {
   try { var u = new URL(url); return /^https?:$/.test(u.protocol) ? u.hostname.replace(/^www\./, '') : ''; } catch (e) { return ''; }
 }
 
-function getZenStatus(signal) {
+async function getZenStatus(signal) {
+  if (!(await browserIdentity()).isZen) return { protocol: 1, available: false, isZen: false, features: { folders: false, workspaces: false }, methods: [], reason: 'Zen-specific operations require Zen Browser.' };
   if (typeof FoxhandZen === 'undefined') return Promise.resolve({ protocol: 1, available: false, isZen: false, features: { folders: false, workspaces: false }, methods: [], reason: 'The optional Zen adapter is unavailable.' });
   return FoxhandZen.status(signal);
 }
@@ -1899,15 +1900,26 @@ function reconnectNow() {
   connect();
 }
 
-async function buildHello() {
-  var zenStatus = await getZenStatus();
-  var ffVersion = 'unknown';
-  try {
-    if (B.runtime && typeof B.runtime.getBrowserInfo === 'function') {
-      var info = await call(B.runtime, 'getBrowserInfo');
-      if (info && info.version) ffVersion = String(info.version);
-    }
-  } catch (e) {}
+async function browserEnvironment() {
+  var browser = await browserIdentity();
+  var containers = await containerCapabilities();
+  var groups = await getTabGroupSupport();
+  var zen = await getZenStatus();
+  var zenAvailable = browser.isZen && zen.available;
+  return {
+    browser: browser,
+    features: {
+      containers: { supported: containers.length > 0, reason: containers.length ? null : 'Container APIs are missing, disabled or not permitted.' },
+      tabGroups: { supported: groups.supported, reason: groups.reason || null },
+      zenFolders: { supported: !!(zenAvailable && zen.features.folders), reason: zenAvailable ? null : zen.reason },
+      zenWorkspaces: { supported: !!(zenAvailable && zen.features.workspaces), reason: zenAvailable ? null : zen.reason }
+    },
+    capabilities: CAPABILITIES.concat(containers, groups.supported ? TAB_GROUP_METHODS : [], zenAvailable ? zen.methods : [])
+  };
+}
+
+async function buildHello(environment) {
+  environment = environment || await browserEnvironment();
   var extId = EXT_ID_FALLBACK;
   try { if (B.runtime && B.runtime.id) extId = String(B.runtime.id); } catch (e) {}
   return {
@@ -1917,9 +1929,9 @@ async function buildHello() {
       protocol: PROTOCOL,
       token: CFG.token,
       profile: 'default',
-      firefoxVersion: ffVersion,
-      browser: await browserIdentity(),
-      capabilities: CAPABILITIES.concat(await containerCapabilities(), await tabGroupCapabilities(), zenStatus.available ? zenStatus.methods : []),
+      firefoxVersion: environment.browser.engineVersion,
+      browser: environment.browser,
+      capabilities: environment.capabilities,
       paused: paused
     }
   };
