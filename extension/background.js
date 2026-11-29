@@ -33,6 +33,7 @@ var MISSING_BACKOFF_MS = 60000; // helper not installed: retry slowly (Retry but
 var START_TIMEOUT_MS = 20000;   // a helper that launched but never spoke is stuck: start it again
 
 var CAPABILITIES = [
+  'browser.info',
   'tabs.list', 'tabs.query', 'windows.list', 'active.tab',
   'tab.create', 'tab.update', 'tab.close', 'tab.duplicate', 'tab.move',
   'tab.pin', 'tab.unpin', 'tab.mute',
@@ -150,6 +151,22 @@ function be(code, message) {
   var e = new Error(String(message));
   e.code = code;
   return e;
+}
+
+async function browserIdentity() {
+  var info = {};
+  try { info = await call(B.runtime, 'getBrowserInfo') || {}; } catch (e) {}
+  var zenVersion = info.zen && typeof info.zen.version === 'string' ? info.zen.version : '';
+  var namedZen = /\bzen\b/i.test(String(info.name || ''));
+  var isZen = !!zenVersion || namedZen;
+  return {
+    name: isZen ? 'Zen' : String(info.name || 'unknown'),
+    vendor: String(info.vendor || ''),
+    version: String(zenVersion || info.version || 'unknown'),
+    engineVersion: String(info.version || 'unknown'),
+    isZen: isZen,
+    source: zenVersion ? 'zen-property' : namedZen ? 'browser-name' : info.name ? 'browser-info' : 'unknown'
+  };
 }
 
 function toBridgeError(e) {
@@ -950,6 +967,10 @@ async function downloadInfo(d) {
 /* ---------------------------------------------------------------- handlers */
 
 var handlers = {
+  'browser.info': async function () {
+    var hello = (await buildHello()).hello;
+    return { browser: hello.browser, capabilities: hello.capabilities };
+  },
   /* ---- inventory ---- */
   'tabs.list': async function (p) {
     var tabs = await call(B.tabs, 'query', {});
@@ -1647,6 +1668,7 @@ async function buildHello() {
       token: CFG.token,
       profile: 'default',
       firefoxVersion: ffVersion,
+      browser: await browserIdentity(),
       capabilities: CAPABILITIES.slice(),
       paused: paused
     }

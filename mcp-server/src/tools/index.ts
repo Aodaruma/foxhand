@@ -15,7 +15,30 @@ import { registerActTools } from "./act.js";
 import { registerBrowserTools } from "./browser.js";
 import { setPendingThought, withSignal } from "../bridge/thought.js";
 
+const optionalToolMethods: Record<string, string> = {
+  browser_info: "browser.info",
+  container_query: "containers.query",
+  container_create: "containers.create",
+  container_update: "containers.update",
+  container_remove: "containers.remove",
+  tab_group_query: "tabGroups.query",
+  tab_group: "tabGroups.group",
+  tab_group_update: "tabGroups.update",
+  tab_group_move: "tabGroups.move",
+  tab_ungroup: "tabGroups.ungroup",
+  zen_folder_query: "zen.folders.query",
+  zen_folder_create: "zen.folders.create",
+  zen_folder_update: "zen.folders.update",
+  zen_folder_move: "zen.folders.move",
+  zen_workspace_query: "zen.workspaces.query",
+  zen_workspace_create: "zen.workspaces.create",
+  zen_workspace_update: "zen.workspaces.update",
+  zen_workspace_activate: "zen.workspaces.activate",
+  zen_tab_move: "zen.tabs.move",
+};
+
 export const SERVER_INSTRUCTIONS = [
+  "Use browser_info to discover the browser and supported organization features. Container, tab group and Zen tools are listed only when their connected browser supports them.",
   "Controls the user's real Firefox, with their logins. The user watches an AI cursor move to whatever you act on.",
   "Workflow: tab_query to find or pick a tab (or tab_create), page_snapshot to see what's there, then act with page_click / page_type / page_fill / page_select / page_key. " +
     "Read with page_text (chunked: follow nextOffset; format \"markdown\" keeps links and structure) or page_find; page_screenshot when layout matters.",
@@ -41,18 +64,31 @@ export function registerFirefoxTools(
 ): void {
   // Every handler runs with the request's cancellation signal in scope, so the bridge can abort.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const register = server.registerTool.bind(server) as (name: string, config: any, cb: any) => unknown;
+  const register = server.registerTool.bind(server) as (name: string, config: any, cb: any) => { disable(): void };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (server as any).registerTool = (name: string, cfg: any, cb: any) =>
+  (server as any).registerTool = (name: string, cfg: any, cb: any) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    register(name, cfg, (args: any, extra: unknown) =>
+    const tool = register(name, cfg, (args: any, extra: unknown) =>
       withSignal((extra as { signal?: AbortSignal } | undefined)?.signal, () => cb(args, extra)),
     );
+    const method = optionalToolMethods[name];
+    if (method && !bridge.extensionInfo?.capabilities?.includes(method)) tool.disable();
+    return tool;
+  };
 
   registerTabTools(server, bridge, config);
   registerUnderstandTools(server, bridge, config);
   registerActTools(server, bridge, config);
   registerBrowserTools(server, bridge, config);
+
+  server.registerTool(
+    "browser_info",
+    {
+      description: "Identify the connected browser and its available organization capabilities. Zen-specific tools require a compatible Zen companion.",
+      inputSchema: {},
+    },
+    async () => text(await callBridge(bridge, "browser.info")),
+  );
 
   server.registerTool(
     "extension_status",

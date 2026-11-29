@@ -27,6 +27,15 @@
 
 // ---------------------------------------------------------------- hello ---
 
+export interface BrowserInfo {
+  name: string;
+  vendor: string;
+  version: string;
+  engineVersion: string;
+  isZen: boolean;
+  source: "zen-property" | "browser-name" | "browser-info" | "unknown";
+}
+
 export interface HelloMessage {
   hello: {
     extensionId: string;
@@ -36,6 +45,7 @@ export interface HelloMessage {
     token: string;
     profile: string; // e.g. "default-release"
     firefoxVersion: string;
+    browser?: BrowserInfo;
     capabilities: string[];
     /** The user's persisted Pause AI state, before any events are accepted. */
     paused?: boolean;
@@ -46,6 +56,7 @@ export interface HelloMessage {
 
 export type BridgeMethod =
   // inventory
+  | "browser.info"
   | "tabs.list"
   | "tabs.query"
   | "windows.list"
@@ -302,6 +313,9 @@ export function isHello(m: unknown): m is HelloMessage {
     (h.protocol === undefined || (typeof h.protocol === "number" && Number.isInteger(h.protocol))) &&
     (h.profile === undefined || isStr(h.profile)) &&
     (h.firefoxVersion === undefined || isStr(h.firefoxVersion)) &&
+    (h.browser === undefined || (isObj(h.browser) && isStr(h.browser.name) && isStr(h.browser.vendor) &&
+      isStr(h.browser.version) && isStr(h.browser.engineVersion) && typeof h.browser.isZen === "boolean" &&
+      ["zen-property", "browser-name", "browser-info", "unknown"].includes(String(h.browser.source)))) &&
     (h.capabilities === undefined || (Array.isArray(h.capabilities) && h.capabilities.every(isStr))) &&
     (h.paused === undefined || typeof h.paused === "boolean")
   );

@@ -22,6 +22,7 @@ import {
   type BridgeEventType,
   type BridgeMethod,
   type HelloMessage,
+  type BrowserInfo,
   MAX_HOST_MESSAGE_BYTES,
 } from "@webmcp-controller/shared";
 import { currentSignal, currentThought, takePendingThought } from "./thought.js";
@@ -31,6 +32,7 @@ export interface ExtensionInfo {
   version: string;
   profile: string;
   firefoxVersion: string;
+  browser?: BrowserInfo;
   capabilities: string[];
   connectedAt: number;
 }
@@ -120,6 +122,7 @@ export class ExtensionBridge {
       version: hello.version,
       profile: hello.profile,
       firefoxVersion: hello.firefoxVersion,
+      browser: hello.browser,
       capabilities: hello.capabilities,
       connectedAt: Date.now(),
     };

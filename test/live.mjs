@@ -281,7 +281,7 @@ const title = async (tabId) => (await tool('page_info', { tabId })).json?.title;
 /* ------------------------------------------------------------ scenario */
 async function scenario() {
   const tools = await client.listTools();
-  ok('lists 45 tools', tools.tools.length === 45, tools.tools.length);
+  ok('lists core browser tools', ['tab_query', 'tab_create', 'page_snapshot', 'extension_status'].every(name => tools.tools.some(tool => tool.name === name)), tools.tools.length);
 
   let t = await tool('extension_status');
   ok('extension_status says connected', /connected/i.test(t.text) && !t.isError, t.text);
