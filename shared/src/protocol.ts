@@ -99,6 +99,10 @@ export type BridgeMethod =
   | "cookies.query"
   | "cookies.set"
   | "cookies.remove"
+  | "containers.query"
+  | "containers.create"
+  | "containers.update"
+  | "containers.remove"
   | "downloads.query"
   | "downloads.start"
   | "storage.get"
@@ -180,6 +184,8 @@ export interface TabInfo {
   muted: boolean;
   discarded: boolean;
   loading: boolean;
+  /** Cookie store, including firefox-default / firefox-private when available. */
+  cookieStoreId?: string;
 }
 
 export interface WindowInfo {

@@ -13,6 +13,7 @@ import { registerTabTools } from "./tabs.js";
 import { registerUnderstandTools } from "./understand.js";
 import { registerActTools } from "./act.js";
 import { registerBrowserTools } from "./browser.js";
+import { registerContainerTools } from "./containers.js";
 import { setPendingThought, withSignal } from "../bridge/thought.js";
 
 export const SERVER_INSTRUCTIONS = [
@@ -53,6 +54,7 @@ export function registerFirefoxTools(
   registerUnderstandTools(server, bridge, config);
   registerActTools(server, bridge, config);
   registerBrowserTools(server, bridge, config);
+  registerContainerTools(server, bridge, config);
 
   server.registerTool(
     "extension_status",
