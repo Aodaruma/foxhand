@@ -1,11 +1,11 @@
-/** Standard tab groups. Zen folders use their own bridge instead. */
+/** Standard tab groups; Zen exposes a read-only folder inventory fallback. */
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ExtensionBridge } from "../bridge/bridge.js";
 import type { ServerConfig } from "../config.js";
 import { callBridge, confirmField, refusal, requireConfirm, text } from "./helpers.js";
 
-const groupId = z.number().int().nonnegative().describe("Standard tab group id from tab_group_query; ids may change after restart");
+const groupId = z.number().int().nonnegative().describe("tab_group_query の数値ID。再起動後に変わる場合があり、Zen専用ツールの文字列folderIdとは別です");
 const tabIds = z.array(z.number().int().positive()).min(1).max(500).describe("Explicit tab ids; include both tabs of any split view");
 const windowId = z.number().int().positive().optional().describe("Firefox window id");
 const color = z.enum(["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"]);
@@ -14,7 +14,7 @@ export function registerTabGroupTools(server: McpServer, bridge: ExtensionBridge
   server.registerTool(
     "tab_group_query",
     {
-      description: "Find standard Firefox tab groups, optionally by id, window, title, color or collapsed state. Not Zen folders. Use tab_query with groupId to find member tabs.",
+      description: "Firefoxの標準タブグループを検索します。Zenでは補助拡張なしでも、標準APIが公開する既存フォルダーを読み取り専用で一覧取得できます。階層・所属workspace・live状態は含みません。返された数値groupIdをtab_queryへ渡すと所属タブを確認できますが、Zenのタブ一覧は現在のworkspaceに限られます。",
       inputSchema: { groupId: groupId.optional(), windowId, title: z.string().max(500).optional(), color: color.optional(), collapsed: z.boolean().optional() },
     },
     async (args) => text(await callBridge(bridge, "tabGroups.query", { ...args })),

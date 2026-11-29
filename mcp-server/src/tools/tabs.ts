@@ -51,7 +51,7 @@ export function registerTabTools(
         audible: z.boolean().optional().describe("Only tabs playing sound"),
         windowId: z.number().int().positive().optional().describe("Only tabs in this window"),
         cookieStoreId: z.string().regex(/^firefox-(?:default|private|container-[1-9]\d*)$/).optional().describe("Only tabs in this cookie store; get container ids with container_query"),
-        groupId: z.number().int().min(-1).optional().describe("Standard tab group id; -1 selects ungrouped tabs"),
+        groupId: z.number().int().min(-1).optional().describe("tab_group_queryで取得した数値groupId。-1はグループ外。Zenでは既存フォルダーも読み取れますが、現在のworkspaceのタブに限られます"),
         includeDiscarded: z.boolean().optional().describe("Include unloaded (discarded) tabs (default true)"),
       },
     },

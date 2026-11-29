@@ -1,6 +1,6 @@
 # 標準タブグループ
 
-Firefox の標準 WebExtension API を使う機能です。Zen のフォルダー・ワークスペースとは別に扱います。
+Firefox の標準 WebExtension API を使う機能です。Zen では既存フォルダーの読み取り専用フォールバックとしても利用できます。
 
 | MCP ツール | 操作 |
 | --- | --- |
@@ -14,7 +14,11 @@ Firefox の標準 WebExtension API を使う機能です。Zen のフォルダ�
 
 ## 利用可否
 
-`tabGroups` 権限と必要な標準 API の存在を調べ、対応している場合だけ hello の capabilities に `tabGroups.*` を追加します。API や権限が不足すると `NOT_SUPPORTED` を返します。Zen は `getBrowserInfo()` の `zen.version` または明示されたブラウザ名から識別し、標準グループ操作を無効にします。Zen のフォルダーはピン留め・階層・ワークスペースに独自の規則があり、標準 API と同一視できないためです。
+`tabGroups` 権限と必要な標準 API の存在を調べ、対応している場合だけ hello の capabilities に対応操作を追加します。API や権限が不足すると `NOT_SUPPORTED` を返します。
+
+Zen は `getBrowserInfo()` の `zen.version` または明示されたブラウザ名から識別し、`tab_group_query` と `tab_query.groupId` の読み取りだけを有効にします。補助拡張は不要です。`browser_info.features.tabGroups` は `supported: true, readOnly: true` になります。作成・名前変更・折りたたみ変更・移動・解除の標準ツールは公開せず、Native Messaging 経由で直接要求しても拒否します。
+
+Zen 1.24.3b では、標準 API の一覧に既存のネストしたフォルダーも含まれます。ただし返却値は平坦で、親フォルダー・所属ワークスペース・ライブフォルダーかどうかは取得できません。数値の `groupId` と Zen 専用ツールの文字列 `folderId` は別の ID です。`tab_query` は現在のワークスペースに限られるため、一覧にある別ワークスペースのフォルダーへ同じ ID で問い合わせてもタブが返らない場合があります。標準 API のグループ作成は Zen フォルダー作成とは異なる動作をするため、変更操作には補助拡張を使います。
 
 ## 操作時の保護
 

@@ -22,9 +22,11 @@ async function scenario(companion) {
     const info = await tool('browser_info');
     check('Zen identified while Firefox-compatible browser name is returned', info.browser.isZen && info.browser.source === 'zen-property');
     const tools = (await client.listTools()).tools.map(item => item.name);
-    check('standard Firefox group operations are hidden in Zen', !tools.includes('tab_group'));
+    check('standard group query is available as read-only Zen fallback', tools.includes('tab_group_query') && info.features.tabGroups.supported && info.features.tabGroups.readOnly);
+    check('all standard group mutations are hidden in Zen', ['tab_group', 'tab_group_update', 'tab_group_move', 'tab_ungroup'].every(name => !tools.includes(name)));
     check('containers remain available in Zen', tools.includes('container_query'));
     check(`Zen tools ${companion ? 'enabled' : 'hidden'} according to companion handshake`, tools.includes('zen_folder_create') === companion);
+    check('group query works without depending on the companion', Array.isArray(await tool('tab_group_query')));
     if (!companion) return;
     const settingsURL = await fixture.evaluate('browser.runtime.getURL("popup.html")');
 
@@ -58,6 +60,10 @@ async function scenario(companion) {
     await tool('zen_workspace_activate', { workspaceId: second.id });
     const tabs = await tool('tab_query', { query: '*' });
     check('folder membership pins tab and preserves cookie store', tabs.find(item => item.id === tab.id)?.pinned && tabs.find(item => item.id === tab.id)?.cookieStoreId === tab.cookieStoreId);
+    const publicGroups = await tool('tab_group_query');
+    const childGroup = publicGroups.find(group => group.title === 'Child');
+    check('read-only fallback lists existing nested Zen folders', childGroup && publicGroups.some(group => group.title === 'Renamed parent'));
+    check('read-only fallback filters member tabs by numeric groupId', (await tool('tab_query', { groupId: childGroup.id })).some(item => item.id === tab.id));
     await tool('zen_workspace_activate', { workspaceId: active.id });
     const renamed = await tool('zen_workspace_update', { workspaceId: second.id, name: 'Renamed workspace' });
     check('workspace rename preserves default container', renamed.name === 'Renamed workspace' && renamed.cookieStoreId === second.cookieStoreId);
@@ -72,6 +78,12 @@ async function scenario(companion) {
     check('Zen mutation is refused while paused', await tool('zen_folder_update', { folderId: parent.id, name: 'Must not change' }, true));
     await evaluateSettings('browser.runtime.sendMessage({type:"set-paused",paused:false})');
     check('paused rename never changed folder', (await tool('zen_folder_query')).find(item => item.id === parent.id).name === 'Renamed parent');
+    await fixture.bidi.send('webExtension.uninstall', { extension: 'foxhand-zen-bridge@aodaruma.github.io' });
+    const fallbackInfo = await tool('browser_info');
+    check('removing the companion keeps read-only fallback available', fallbackInfo.features.tabGroups.supported && fallbackInfo.features.tabGroups.readOnly && !fallbackInfo.features.zenFolders.supported);
+    const fallbackTools = (await client.listTools()).tools.map(item => item.name);
+    check('catalog refresh keeps query but removes companion mutations', fallbackTools.includes('tab_group_query') && !fallbackTools.includes('zen_folder_update'));
+    check('existing folder and member remain readable without the companion', (await tool('tab_group_query')).some(group => group.id === childGroup.id) && (await tool('tab_query', { groupId: childGroup.id })).some(item => item.id === tab.id));
   } finally { await client.close().catch(() => {}); await fixture.close(); }
 }
 await scenario(false);

@@ -1023,11 +1023,10 @@ var TAB_GROUP_METHODS = ['tabGroups.query', 'tabGroups.group', 'tabGroups.update
 var TAB_GROUP_COLORS = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'];
 
 async function getTabGroupSupport() {
-  if ((await browserIdentity()).isZen) {
-    return { supported: false, reason: 'Zen folders have different pinning, hierarchy and workspace rules. Use the Zen folder tools instead of standard tab groups.' };
-  }
-  if (!B.tabGroups || !['get', 'query', 'update', 'move'].every(function (m) { return typeof B.tabGroups[m] === 'function'; }) ||
-      !B.tabs || typeof B.tabs.group !== 'function' || typeof B.tabs.ungroup !== 'function') {
+  var readOnly = (await browserIdentity()).isZen;
+  var methods = readOnly ? ['query'] : ['get', 'query', 'update', 'move'];
+  if (!B.tabGroups || !methods.every(function (m) { return typeof B.tabGroups[m] === 'function'; }) ||
+      !B.tabs || typeof B.tabs.query !== 'function' || (!readOnly && (typeof B.tabs.group !== 'function' || typeof B.tabs.ungroup !== 'function'))) {
     return { supported: false, reason: 'This browser does not expose the standard tab-group APIs.' };
   }
   try {
@@ -1036,12 +1035,13 @@ async function getTabGroupSupport() {
       : (B.runtime.getManifest().permissions || []).indexOf('tabGroups') >= 0;
     if (!allowed) return { supported: false, reason: 'The tabGroups permission is not granted.' };
   } catch (e) { return { supported: false, reason: 'Unable to check the tabGroups permission.' }; }
-  return { supported: true };
+  return { supported: true, readOnly: readOnly, reason: readOnly ? 'Zen standard tab-group access is read-only; folder hierarchy, workspace and live-folder metadata require the optional Zen adapter.' : null };
 }
 
-async function requireTabGroups() {
+async function requireTabGroups(write) {
   var support = await getTabGroupSupport();
   if (!support.supported) throw be('NOT_SUPPORTED', support.reason);
+  if (write && support.readOnly) throw be('NOT_SUPPORTED', 'Standard tab-group access in Zen is read-only. Use the optional Zen folder tools for changes.');
 }
 
 function groupInteger(value, name, minimum) {
@@ -1141,7 +1141,7 @@ var handlers = {
     if (p && p.includeDiscarded === false) tabs = tabs.filter(function (t) { return !t.discarded; });
     return tabs.map(toTabInfo);
   },
-  'tabs.query': async function (p) {
+  'tabs.query': async function (p, ctx) {
     if (p.cookieStoreId !== undefined) containerStoreId(p.cookieStoreId, false);
     if (p.groupId !== undefined) {
       groupInteger(p.groupId, 'groupId', -1);
@@ -1156,6 +1156,7 @@ var handlers = {
     } catch (e) {
       throw be('INVALID_PARAMS', 'Bad regex in tabs.query: ' + e.message);
     }
+    if (p.groupId !== undefined) groupActionReady(ctx);
     return tabs.filter(function (t) {
       // Bounded input keeps even a slow pattern from freezing the add-on.
       if (urlRe && !urlRe.test(String(t.url || '').slice(0, 2048))) return false;
@@ -1179,17 +1180,18 @@ var handlers = {
     return toTabInfo(await resolveTab(undefined));
   },
 
-  /* ---- standard tab groups (not Zen folders) ---- */
-  'tabGroups.query': async function (p) {
+  /* ---- standard tab groups, with read-only Zen folder fallback ---- */
+  'tabGroups.query': async function (p, ctx) {
     await requireTabGroups();
     var query = groupProperties(p);
     if (p.windowId !== undefined) query.windowId = groupInteger(p.windowId, 'windowId', 1);
     if (p.groupId !== undefined) groupInteger(p.groupId, 'groupId', 0);
     var groups = await call(B.tabGroups, 'query', query);
+    groupActionReady(ctx);
     return p.groupId === undefined ? groups : groups.filter(function (group) { return group.id === p.groupId; });
   },
   'tabGroups.group': async function (p, ctx) {
-    await requireTabGroups();
+    await requireTabGroups(true);
     if (p.groupId !== undefined && p.windowId !== undefined) throw be('INVALID_PARAMS', 'pass groupId or windowId, not both');
     if (p.allowUnpin !== undefined && typeof p.allowUnpin !== 'boolean') throw be('INVALID_PARAMS', 'allowUnpin must be a boolean');
     var options = { tabIds: p.tabIds };
@@ -1207,7 +1209,7 @@ var handlers = {
     return { groupId: id, windowId: winId, tabIds: p.tabIds };
   },
   'tabGroups.update': async function (p, ctx) {
-    await requireTabGroups();
+    await requireTabGroups(true);
     var id = groupInteger(p.groupId, 'groupId', 0);
     var props = groupProperties(p);
     if (!Object.keys(props).length) throw be('INVALID_PARAMS', 'pass title, color or collapsed');
@@ -1215,7 +1217,7 @@ var handlers = {
     return call(B.tabGroups, 'update', id, props);
   },
   'tabGroups.move': async function (p, ctx) {
-    await requireTabGroups();
+    await requireTabGroups(true);
     var id = groupInteger(p.groupId, 'groupId', 0);
     var props = { index: groupInteger(p.index, 'index', -1) };
     var group = await call(B.tabGroups, 'get', id);
@@ -1231,7 +1233,7 @@ var handlers = {
     return call(B.tabGroups, 'move', id, props);
   },
   'tabGroups.ungroup': async function (p, ctx) {
-    await requireTabGroups();
+    await requireTabGroups(true);
     groupConfirm(p, 'Ungrouping tabs (empty groups and their names disappear)');
     await groupTabs(p);
     groupActionReady(ctx);
@@ -1910,11 +1912,11 @@ async function browserEnvironment() {
     browser: browser,
     features: {
       containers: { supported: containers.length > 0, reason: containers.length ? null : 'Container APIs are missing, disabled or not permitted.' },
-      tabGroups: { supported: groups.supported, reason: groups.reason || null },
+      tabGroups: { supported: groups.supported, readOnly: !!groups.readOnly, reason: groups.reason || null },
       zenFolders: { supported: !!(zenAvailable && zen.features.folders), reason: zenAvailable ? null : zen.reason },
       zenWorkspaces: { supported: !!(zenAvailable && zen.features.workspaces), reason: zenAvailable ? null : zen.reason }
     },
-    capabilities: CAPABILITIES.concat(containers, groups.supported ? TAB_GROUP_METHODS : [], zenAvailable ? zen.methods : [])
+    capabilities: CAPABILITIES.concat(containers, groups.supported ? (groups.readOnly ? ['tabGroups.query'] : TAB_GROUP_METHODS) : [], zenAvailable ? zen.methods : [])
   };
 }
 

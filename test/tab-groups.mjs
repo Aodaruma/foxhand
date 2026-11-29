@@ -14,7 +14,7 @@ const event = () => {
   return { addListener: (fn) => listeners.push(fn), fire: (...args) => listeners.map((fn) => fn(...args)) };
 };
 
-async function fixture({ info = { name: "Firefox", vendor: "Mozilla", version: "160.0" }, api = true, permission = true } = {}) {
+async function fixture({ info = { name: "Firefox", vendor: "Mozilla", version: "160.0" }, api = true, permission = true, queryOnly = false } = {}) {
   const bridge = new ExtensionBridge({ cmdTimeoutMs: 1000 });
   const runtimeMessages = event(), incoming = event();
   const nativeReplies = new Map();
@@ -109,6 +109,11 @@ async function fixture({ info = { name: "Firefox", vendor: "Mozilla", version: "
     downloads: { onChanged: event() },
     browserAction: { setBadgeText() {}, setBadgeBackgroundColor() {}, setTitle() {} },
   };
+  if (queryOnly && browser.tabGroups) {
+    for (const method of ["get", "update", "move"]) delete browser.tabGroups[method];
+    delete browser.tabs.group;
+    delete browser.tabs.ungroup;
+  }
   const context = vm.createContext({ browser, console: { log() {} }, crypto: globalThis.crypto, URL, Uint8Array, AbortController, AbortSignal, setTimeout: (...args) => setTimeout(...args).unref(), clearTimeout, setInterval: (...args) => setInterval(...args).unref() });
   vm.runInContext(source, context);
   const hello = await ready;
@@ -221,11 +226,51 @@ try {
   })();
   check("cancellation during preflight prevents mutation", signalCommand.error.code === "CANCELLED" && signalCommand.command.cancel !== undefined && f.mutations.length === count);
 
-  for (const [name, options] of [["missing APIs", { api: false }], ["permission denied", { permission: false }], ["Zen name", { info: { name: "Zen Browser", version: "160" } }], ["Zen reporting Firefox", { info: { name: "Firefox", version: "160", zen: { version: "1.24.3b" } } }]]) {
+  const zenInfo = { name: "Firefox", version: "160", zen: { version: "1.24.3b" } };
+  for (const [name, options] of [["missing APIs", { api: false }], ["permission denied", { permission: false }], ["Zen missing query API", { info: zenInfo, api: false }], ["Zen permission denied", { info: zenInfo, permission: false }]]) {
     const unsupported = await fixture(options);
     check(name + " is absent from advertised capabilities", !unsupported.hello.capabilities.some((method) => method.startsWith("tabGroups.")));
     check(name + " is rejected at native boundary", (await unsupported.native("tabGroups.group", { tabIds: [1] })).error?.code === "NOT_SUPPORTED" && unsupported.mutations.length === 0);
     unsupported.bridge.disconnect();
+  }
+  for (const [name, options] of [["Zen name", { info: { name: "Zen Browser", version: "160" } }], ["Zen reporting Firefox", { info: zenInfo }], ["Zen with query API only", { info: zenInfo, queryOnly: true }]]) {
+    const readonly = await fixture(options);
+    const readonlyHttp = new McpHttp(readonly.bridge);
+    try {
+      check(name + " advertises only the group query capability", readonly.hello.capabilities.filter(method => method.startsWith("tabGroups.")).join() === "tabGroups.query");
+      const environment = await readonly.native("browser.info");
+      check(name + " reports read-only fallback without a companion", environment.result?.features.tabGroups.supported === true && environment.result?.features.tabGroups.readOnly === true && environment.result?.features.zenFolders.supported === false);
+      check(name + " can query existing folders", (await readonly.native("tabGroups.query", { groupId: 10 })).result?.[0]?.title === "Existing");
+      check(name + " can read group members", (await readonly.native("tabs.query", { groupId: 10 })).result?.map(tab => tab.id).join() === "7");
+      for (const method of ["group", "update", "move", "ungroup"]) {
+        const result = await readonly.native("tabGroups." + method, { tabIds: [7], groupId: 10, title: "Blocked", index: -1, allowUnpin: true, confirm: true });
+        check(name + " refuses native " + method, result.error?.code === "NOT_SUPPORTED" && readonly.mutations.length === 0);
+      }
+      await readonlyHttp.apply({ port: 23000 + Math.floor(Math.random() * 1000), bind: "127.0.0.1", token: TOKEN, confirmDestructive: true, cmdTimeoutMs: 1000, allowWsl: false });
+      const response = await fetch(readonlyHttp.status.url, {
+        method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: "Bearer " + TOKEN },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+      });
+      const body = await response.text();
+      const frame = body.match(/^data: (.*)$/m);
+      const names = JSON.parse(frame ? frame[1] : body).result.tools.map(tool => tool.name);
+      check(name + " MCP exposes query and hides every mutator", names.includes("tab_group_query") && ["tab_group", "tab_group_update", "tab_group_move", "tab_ungroup"].every(tool => !names.includes(tool)));
+      for (const [method, api] of [["tabGroups.query", readonly.browser.tabGroups], ["tabs.query", readonly.browser.tabs]]) {
+        let entered, release;
+        const waiting = new Promise(resolve => { entered = resolve; });
+        const originalQuery = api.query;
+        api.query = async query => { api.query = originalQuery; entered(); await new Promise(resolve => { release = resolve; }); return originalQuery(query); };
+        const pending = readonly.native(method, { groupId: 10 });
+        await waiting;
+        await readonly.pause(true);
+        release();
+        check(name + " withholds " + method + " when paused during read", (await pending).error?.code === "PAUSED");
+        api.query = originalQuery;
+        await readonly.pause(false);
+      }
+      await readonly.pause(true);
+      check(name + " keeps Pause AI on fallback reads", (await readonly.native("tabGroups.query")).error?.code === "PAUSED");
+    } finally { readonly.bridge.disconnect(); await readonlyHttp.stop(); }
   }
   console.log(`Passed ${assertions} tab-group checks.`);
 } finally {
