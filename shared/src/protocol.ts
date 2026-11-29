@@ -73,6 +73,11 @@ export type BridgeMethod =
   | "window.create"
   | "window.focus"
   | "window.remove"
+  | "tabGroups.query"
+  | "tabGroups.group"
+  | "tabGroups.update"
+  | "tabGroups.move"
+  | "tabGroups.ungroup"
   // navigation
   | "nav.back"
   | "nav.forward"
@@ -197,6 +202,8 @@ export interface TabInfo {
   loading: boolean;
   /** Cookie store, including firefox-default / firefox-private when available. */
   cookieStoreId?: string;
+  /** Missing on browser builds without the standard tab-group API; -1 means ungrouped. */
+  groupId?: number;
 }
 
 export interface WindowInfo {

@@ -189,7 +189,7 @@ function toBridgeError(e) {
 
 function toTabInfo(t) {
   if (!t) throw be('TAB_NOT_FOUND', 'Tab not found');
-  return {
+  var info = {
     id: t.id,
     windowId: t.windowId,
     index: t.index,
@@ -203,6 +203,8 @@ function toTabInfo(t) {
     loading: t.status === 'loading',
     cookieStoreId: t.cookieStoreId
   };
+  if (Number.isInteger(t.groupId)) info.groupId = t.groupId;
+  return info;
 }
 
 function toWindowInfo(w) {
@@ -1015,6 +1017,86 @@ async function validateContainerDetails(details) {
   }
 }
 
+/* ---------------------------------------------------- standard tab groups */
+
+var TAB_GROUP_METHODS = ['tabGroups.query', 'tabGroups.group', 'tabGroups.update', 'tabGroups.move', 'tabGroups.ungroup'];
+var TAB_GROUP_COLORS = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'];
+
+async function getTabGroupSupport() {
+  var info = {};
+  try { info = await call(B.runtime, 'getBrowserInfo'); } catch (e) {}
+  if ((info.zen && typeof info.zen.version === 'string') || /\bzen\b/i.test(String(info.name || '') + ' ' + String(info.vendor || ''))) {
+    return { supported: false, reason: 'Zen folders have different pinning, hierarchy and workspace rules. Use the Zen folder tools instead of standard tab groups.' };
+  }
+  if (!B.tabGroups || !['get', 'query', 'update', 'move'].every(function (m) { return typeof B.tabGroups[m] === 'function'; }) ||
+      !B.tabs || typeof B.tabs.group !== 'function' || typeof B.tabs.ungroup !== 'function') {
+    return { supported: false, reason: 'This browser does not expose the standard tab-group APIs.' };
+  }
+  try {
+    var allowed = B.permissions && typeof B.permissions.contains === 'function'
+      ? await call(B.permissions, 'contains', { permissions: ['tabGroups'] })
+      : (B.runtime.getManifest().permissions || []).indexOf('tabGroups') >= 0;
+    if (!allowed) return { supported: false, reason: 'The tabGroups permission is not granted.' };
+  } catch (e) { return { supported: false, reason: 'Unable to check the tabGroups permission.' }; }
+  return { supported: true };
+}
+
+async function tabGroupCapabilities() {
+  return (await getTabGroupSupport()).supported ? TAB_GROUP_METHODS.slice() : [];
+}
+
+async function requireTabGroups() {
+  var support = await getTabGroupSupport();
+  if (!support.supported) throw be('NOT_SUPPORTED', support.reason);
+}
+
+function groupInteger(value, name, minimum) {
+  if (!Number.isSafeInteger(value) || value < minimum) throw be('INVALID_PARAMS', name + ' must be an integer >= ' + minimum);
+  return value;
+}
+
+function groupProperties(p) {
+  var props = {};
+  if (p.title !== undefined) {
+    if (typeof p.title !== 'string' || p.title.length > 500) throw be('INVALID_PARAMS', 'title must be a string of at most 500 characters');
+    props.title = p.title;
+  }
+  if (p.color !== undefined) {
+    if (TAB_GROUP_COLORS.indexOf(p.color) < 0) throw be('INVALID_PARAMS', 'Unknown standard tab-group color');
+    props.color = p.color;
+  }
+  if (p.collapsed !== undefined) {
+    if (typeof p.collapsed !== 'boolean') throw be('INVALID_PARAMS', 'collapsed must be a boolean');
+    props.collapsed = p.collapsed;
+  }
+  return props;
+}
+
+function groupConfirm(p, action) {
+  if (CFG.confirmDestructive && p.confirm !== true) throw be('INVALID_PARAMS', action + ' requires explicit confirm:true (unless the destructive-action guard is off).');
+}
+
+function groupActionReady(ctx) {
+  if (paused) throw be('PAUSED', 'The user paused AI control in Foxhand. Ask them to resume it, then try again.');
+  if (ctx.signal.aborted) throw be('CANCELLED', 'The command was cancelled.');
+}
+
+/* Preflight every tab before the single mutating API call; a split view moves as a unit. */
+async function groupTabs(p) {
+  if (!Array.isArray(p.tabIds) || p.tabIds.length < 1 || p.tabIds.length > 500) throw be('INVALID_PARAMS', 'tabIds must contain 1 to 500 explicit tab ids');
+  p.tabIds.forEach(function (id) { groupInteger(id, 'tabId', 1); });
+  if (new Set(p.tabIds).size !== p.tabIds.length) throw be('INVALID_PARAMS', 'tabIds must not contain duplicates');
+  var tabs = await Promise.all(p.tabIds.map(function (id) { return call(B.tabs, 'get', id); }));
+  if (tabs.some(function (tab) { return tab.windowId !== tabs[0].windowId; })) throw be('INVALID_PARAMS', 'All tabIds must belong to one window; move a group explicitly to change windows');
+  var splitIds = tabs.filter(function (tab) { return Number.isInteger(tab.splitViewId) && tab.splitViewId >= 0; }).map(function (tab) { return tab.splitViewId; });
+  if (splitIds.length) {
+    var all = await call(B.tabs, 'query', { windowId: tabs[0].windowId });
+    var omitted = all.filter(function (tab) { return splitIds.indexOf(tab.splitViewId) >= 0 && p.tabIds.indexOf(tab.id) < 0; });
+    if (omitted.length) throw be('INVALID_PARAMS', 'Include every tab of the split view; missing tab ids: ' + omitted.map(function (tab) { return tab.id; }).join(', '));
+  }
+  return tabs;
+}
+
 /* ---------------------------------------------------------------- handlers */
 
 var handlers = {
@@ -1061,6 +1143,10 @@ var handlers = {
   },
   'tabs.query': async function (p) {
     if (p.cookieStoreId !== undefined) containerStoreId(p.cookieStoreId, false);
+    if (p.groupId !== undefined) {
+      groupInteger(p.groupId, 'groupId', -1);
+      await requireTabGroups();
+    }
     var tabs = await call(B.tabs, 'query', {});
     var urlRe = null, titleRe = null;
     var text = (p.query === undefined || p.query === null || p.query === '*') ? '' : String(p.query).trim().toLowerCase();
@@ -1079,6 +1165,7 @@ var handlers = {
       if (p.active !== undefined && !!t.active !== !!p.active) return false;
       if (p.windowId !== undefined && t.windowId !== Number(p.windowId)) return false;
       if (p.cookieStoreId !== undefined && t.cookieStoreId !== p.cookieStoreId) return false;
+      if (p.groupId !== undefined && t.groupId !== p.groupId) return false;
       if (p.includeDiscarded === false && t.discarded) return false;
       if (text && (String(t.url || '') + ' ' + String(t.title || '')).toLowerCase().indexOf(text) < 0) return false;
       return true;
@@ -1090,6 +1177,66 @@ var handlers = {
   },
   'active.tab': async function () {
     return toTabInfo(await resolveTab(undefined));
+  },
+
+  /* ---- standard tab groups (not Zen folders) ---- */
+  'tabGroups.query': async function (p) {
+    await requireTabGroups();
+    var query = groupProperties(p);
+    if (p.windowId !== undefined) query.windowId = groupInteger(p.windowId, 'windowId', 1);
+    if (p.groupId !== undefined) groupInteger(p.groupId, 'groupId', 0);
+    var groups = await call(B.tabGroups, 'query', query);
+    return p.groupId === undefined ? groups : groups.filter(function (group) { return group.id === p.groupId; });
+  },
+  'tabGroups.group': async function (p, ctx) {
+    await requireTabGroups();
+    if (p.groupId !== undefined && p.windowId !== undefined) throw be('INVALID_PARAMS', 'pass groupId or windowId, not both');
+    if (p.allowUnpin !== undefined && typeof p.allowUnpin !== 'boolean') throw be('INVALID_PARAMS', 'allowUnpin must be a boolean');
+    var options = { tabIds: p.tabIds };
+    var target = p.groupId === undefined ? null : await call(B.tabGroups, 'get', groupInteger(p.groupId, 'groupId', 0));
+    if (target) options.groupId = target.id;
+    if (p.windowId !== undefined) groupInteger(p.windowId, 'windowId', 1);
+    var tabs = await groupTabs(p);
+    var winId = target ? target.windowId : (p.windowId === undefined ? tabs[0].windowId : p.windowId);
+    if (tabs[0].windowId !== winId) throw be('INVALID_PARAMS', 'Target group/window must match the tabs; use tab_group_move for an explicit cross-window move');
+    if (!target) options.createProperties = { windowId: winId };
+    if (tabs.some(function (tab) { return tab.pinned; }) && p.allowUnpin !== true) throw be('INVALID_PARAMS', 'Pinned tabs would be unpinned by Firefox; pass allowUnpin:true and confirm:true explicitly');
+    if (p.allowUnpin === true || tabs.some(function (tab) { return Number.isInteger(tab.groupId) && tab.groupId >= 0 && (!target || tab.groupId !== target.id); })) groupConfirm(p, 'Unpinning or regrouping tabs');
+    groupActionReady(ctx);
+    var id = await call(B.tabs, 'group', options);
+    return { groupId: id, windowId: winId, tabIds: p.tabIds };
+  },
+  'tabGroups.update': async function (p, ctx) {
+    await requireTabGroups();
+    var id = groupInteger(p.groupId, 'groupId', 0);
+    var props = groupProperties(p);
+    if (!Object.keys(props).length) throw be('INVALID_PARAMS', 'pass title, color or collapsed');
+    groupActionReady(ctx);
+    return call(B.tabGroups, 'update', id, props);
+  },
+  'tabGroups.move': async function (p, ctx) {
+    await requireTabGroups();
+    var id = groupInteger(p.groupId, 'groupId', 0);
+    var props = { index: groupInteger(p.index, 'index', -1) };
+    var group = await call(B.tabGroups, 'get', id);
+    if (p.windowId !== undefined) {
+      props.windowId = groupInteger(p.windowId, 'windowId', 1);
+      if (props.windowId !== group.windowId) {
+        var source = await call(B.windows, 'get', group.windowId);
+        var target = await call(B.windows, 'get', props.windowId);
+        if (source.type !== 'normal' || target.type !== 'normal' || !!source.incognito !== !!target.incognito) throw be('INVALID_PARAMS', 'Groups may move only between normal windows with matching private/regular modes');
+      }
+    }
+    groupActionReady(ctx);
+    return call(B.tabGroups, 'move', id, props);
+  },
+  'tabGroups.ungroup': async function (p, ctx) {
+    await requireTabGroups();
+    groupConfirm(p, 'Ungrouping tabs (empty groups and their names disappear)');
+    await groupTabs(p);
+    groupActionReady(ctx);
+    await call(B.tabs, 'ungroup', p.tabIds);
+    return { ungrouped: p.tabIds };
   },
 
   /* ---- tab management ---- */
@@ -1761,7 +1908,7 @@ async function buildHello() {
       profile: 'default',
       firefoxVersion: ffVersion,
       browser: await browserIdentity(),
-      capabilities: CAPABILITIES.concat(await containerCapabilities()),
+      capabilities: CAPABILITIES.concat(await containerCapabilities(), await tabGroupCapabilities()),
       paused: paused
     }
   };

@@ -38,6 +38,7 @@
     "sessions",
     "cookies",
     "contextualIdentities",
+    "tabGroups",
     "<all_urls>"
   ],
   "background": {

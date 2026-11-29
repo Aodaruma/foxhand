@@ -51,6 +51,7 @@ export function registerTabTools(
         audible: z.boolean().optional().describe("Only tabs playing sound"),
         windowId: z.number().int().positive().optional().describe("Only tabs in this window"),
         cookieStoreId: z.string().regex(/^firefox-(?:default|private|container-[1-9]\d*)$/).optional().describe("Only tabs in this cookie store; get container ids with container_query"),
+        groupId: z.number().int().min(-1).optional().describe("Standard tab group id; -1 selects ungrouped tabs"),
         includeDiscarded: z.boolean().optional().describe("Include unloaded (discarded) tabs (default true)"),
       },
     },

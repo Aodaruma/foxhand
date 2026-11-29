@@ -14,6 +14,7 @@ import { registerUnderstandTools } from "./understand.js";
 import { registerActTools } from "./act.js";
 import { registerBrowserTools } from "./browser.js";
 import { registerContainerTools } from "./containers.js";
+import { registerTabGroupTools } from "./tab-groups.js";
 import { setPendingThought, withSignal } from "../bridge/thought.js";
 
 const optionalToolMethods: Record<string, string> = {
@@ -91,6 +92,7 @@ export function registerFirefoxTools(
     },
     async () => text(await callBridge(bridge, "browser.info")),
   );
+  registerTabGroupTools(server, bridge, config);
 
   server.registerTool(
     "extension_status",

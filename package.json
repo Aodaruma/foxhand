@@ -16,8 +16,9 @@
     "build:host": "bash scripts/build-host.sh",
     "install-host": "npm run build && node mcp-server/dist/host.js install",
     "release": "bash scripts/release.sh",
-    "test": "node test/containers.mjs && node test/e2e.mjs && MISSING=1 node test/e2e.mjs && node test/host.mjs && node test/content.mjs && node test/options.mjs && node test/announcements.mjs",
+    "test": "node test/containers.mjs && node test/tab-groups.mjs && node test/e2e.mjs && MISSING=1 node test/e2e.mjs && node test/host.mjs && node test/content.mjs && node test/options.mjs && node test/announcements.mjs",
     "test:containers": "node test/containers.mjs",
+    "test:tab-groups": "node test/tab-groups.mjs",
     "build:cloudflare": "node scripts/build-cloudflare.mjs",
     "test:cloudflare": "node test/cloudflare.mjs"
   },
