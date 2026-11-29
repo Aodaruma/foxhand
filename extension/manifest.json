@@ -41,6 +41,7 @@
   ],
   "background": {
     "scripts": [
+      "zen.js",
       "background.js",
       "announcements.js"
     ],

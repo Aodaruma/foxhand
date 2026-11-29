@@ -48,7 +48,7 @@ var CAPABILITIES = [
   'tab.navigate', 'act.drag', 'act.upload',
   'cookies.query', 'cookies.set', 'cookies.remove',
   'downloads.query', 'downloads.start',
-  'storage.get', 'storage.set', 'storage.remove'
+  'storage.get', 'storage.set', 'storage.remove', 'zen.status'
 ];
 
 /* Methods whose thought is shown by the content script as part of the action itself. */
@@ -1502,6 +1502,16 @@ function siteOf(url) {
   try { var u = new URL(url); return /^https?:$/.test(u.protocol) ? u.hostname.replace(/^www\./, '') : ''; } catch (e) { return ''; }
 }
 
+function getZenStatus(signal) {
+  if (typeof FoxhandZen === 'undefined') return Promise.resolve({ protocol: 1, available: false, isZen: false, features: { folders: false, workspaces: false }, methods: [], reason: 'The optional Zen adapter is unavailable.' });
+  return FoxhandZen.status(signal);
+}
+
+handlers['zen.status'] = function (p, ctx) { return getZenStatus(ctx && ctx.signal); };
+if (typeof FoxhandZen !== 'undefined') FoxhandZen.methods.forEach(function (method) {
+  handlers[method] = function (p, ctx) { return FoxhandZen.invoke(method, p, ctx && ctx.signal); };
+});
+
 async function onCommand(cmd, ctx) {
   var handler = handlers[cmd.method];
   if (!handler) throw be('UNKNOWN_METHOD', 'Unknown method: ' + cmd.method);
@@ -1630,6 +1640,7 @@ function reconnectNow() {
 }
 
 async function buildHello() {
+  var zenStatus = await getZenStatus();
   var ffVersion = 'unknown';
   try {
     if (B.runtime && typeof B.runtime.getBrowserInfo === 'function') {
@@ -1647,7 +1658,7 @@ async function buildHello() {
       token: CFG.token,
       profile: 'default',
       firefoxVersion: ffVersion,
-      capabilities: CAPABILITIES.slice(),
+      capabilities: CAPABILITIES.concat(zenStatus.available ? zenStatus.methods : []),
       paused: paused
     }
   };

@@ -1,0 +1,23 @@
+[
+  {
+    "namespace": "foxhandZen",
+    "functions": [
+      {
+        "name": "invoke",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {"name": "method", "type": "string"},
+          {"name": "params", "type": "object", "additionalProperties": {"type": "any"}},
+          {"name": "requestId", "type": "string"}
+        ]
+      },
+      {
+        "name": "cancel",
+        "type": "function",
+        "async": true,
+        "parameters": [{"name": "requestId", "type": "string"}]
+      }
+    ]
+  }
+]

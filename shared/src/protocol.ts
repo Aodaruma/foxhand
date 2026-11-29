@@ -103,7 +103,17 @@ export type BridgeMethod =
   | "downloads.start"
   | "storage.get"
   | "storage.set"
-  | "storage.remove";
+  | "storage.remove"
+  | "zen.status"
+  | "zen.folders.query"
+  | "zen.folders.create"
+  | "zen.folders.update"
+  | "zen.folders.move"
+  | "zen.workspaces.query"
+  | "zen.workspaces.create"
+  | "zen.workspaces.update"
+  | "zen.workspaces.activate"
+  | "zen.tabs.move";
 
 export interface BridgeCommand {
   id: string;
