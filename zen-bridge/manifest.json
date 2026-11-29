@@ -1,0 +1,28 @@
+{
+  "manifest_version": 2,
+  "name": "Foxhand Zen Bridge (development)",
+  "version": "0.1.0",
+  "description": "Optional privileged adapter for Foxhand's Zen folder and workspace operations.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "foxhand-zen-bridge@aodaruma.github.io",
+      "strict_min_version": "142.0"
+    }
+  },
+  "permissions": ["tabs"],
+  "incognito": "not_allowed",
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+  "experiment_apis": {
+    "foxhandZen": {
+      "schema": "experiments/zen/schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "paths": [["foxhandZen"]],
+        "script": "experiments/zen/api.js"
+      }
+    }
+  }
+}
