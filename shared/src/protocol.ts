@@ -62,6 +62,11 @@ export type BridgeMethod =
   | "window.create"
   | "window.focus"
   | "window.remove"
+  | "tabGroups.query"
+  | "tabGroups.group"
+  | "tabGroups.update"
+  | "tabGroups.move"
+  | "tabGroups.ungroup"
   // navigation
   | "nav.back"
   | "nav.forward"
@@ -180,6 +185,8 @@ export interface TabInfo {
   muted: boolean;
   discarded: boolean;
   loading: boolean;
+  /** Missing on browser builds without the standard tab-group API; -1 means ungrouped. */
+  groupId?: number;
 }
 
 export interface WindowInfo {

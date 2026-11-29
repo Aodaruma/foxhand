@@ -37,6 +37,7 @@
     "downloads",
     "sessions",
     "cookies",
+    "tabGroups",
     "<all_urls>"
   ],
   "background": {

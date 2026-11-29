@@ -50,6 +50,7 @@ export function registerTabTools(
         pinned: z.boolean().optional().describe("Only pinned (true) or unpinned (false) tabs"),
         audible: z.boolean().optional().describe("Only tabs playing sound"),
         windowId: z.number().int().positive().optional().describe("Only tabs in this window"),
+        groupId: z.number().int().min(-1).optional().describe("Standard tab group id; -1 selects ungrouped tabs"),
         includeDiscarded: z.boolean().optional().describe("Include unloaded (discarded) tabs (default true)"),
       },
     },
