@@ -81,7 +81,9 @@ var FoxhandZenCore = function (env) {
         if (error.code === 'INVALID_PARAMS') throw error;
         fail('TAB_NOT_FOUND', `Tab ${value} was not found.`);
       }
-      if (!tab || tab.ownerGlobal !== win || tab.closing) fail('INVALID_PARAMS', 'Every tab must belong to the selected window.');
+      // Current Gecko uses documentGlobal; window IDs also survive compartment wrappers.
+      const tabWindow = tab?.ownerDocument?.defaultView || tab?.documentGlobal || tab?.ownerGlobal;
+      if (!tab || !tabWindow || env.getWindowId(tabWindow) !== env.getWindowId(win) || tab.closing) fail('INVALID_PARAMS', 'Every tab must belong to the selected window.');
       if (tab.hasAttribute('zen-essential') || tab.hasAttribute('zen-empty-tab') || tab.hasAttribute('zen-glance-tab') ||
           tab.splitview || tab.group?.hasAttribute('split-view-group')) {
         fail('NOT_SUPPORTED', 'Essentials, placeholder, Glance and split-view tabs are not supported by these operations.');
