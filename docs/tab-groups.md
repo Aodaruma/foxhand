@@ -27,6 +27,8 @@ Firefox の標準 WebExtension API を使う機能です。Zen のフォルダ�
 
 ## 検証
 
-`npm run build` の後に `npm run test:tab-groups` を実行します。実際の MCP HTTP サーバーと `background.js` を使い、ブラウザ API を模した環境で操作・入力検証・権限不足・Zen 判定・Pause AI を確認します。Firefox / Zen の実ブラウザでの見た目・保存動作は別途確認が必要です。
+`npm run build` の後に `npm run test:tab-groups` を実行します。実際の MCP HTTP サーバーと `background.js` を使い、ブラウザ API を模した環境で操作・入力検証・権限不足・Zen 判定・Pause AI を確認します。
+
+Windows では `node test/tab-groups-live.mjs` で Firefox 実機検証もできます。既定の実行ファイルは `C:/Program Files/Mozilla Firefox/firefox.exe`、別の場所は第1引数で指定します。専用プロファイルと一時的な native host 登録を作り、終了時にプロセス・登録を片付けます。日常利用プロファイルは変更しません。Firefox 160.0.1 で、作成・名前／色／折りたたみ変更・追加・ピン留め保護・ウィンドウ間移動・解除・Pause／Resume の17項目を確認しました。再起動を挟んだ保存動作と Zen の見た目はこのテストの対象外です。
 
 参照: [Mozilla の標準グループ API](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabGroups)、[グループ化時のピン留め・Split View の仕様](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/group)。
