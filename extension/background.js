@@ -200,7 +200,8 @@ function toTabInfo(t) {
     audible: !!t.audible,
     muted: !!(t.mutedInfo && t.mutedInfo.muted),
     discarded: !!t.discarded,
-    loading: t.status === 'loading'
+    loading: t.status === 'loading',
+    cookieStoreId: t.cookieStoreId
   };
 }
 
@@ -964,12 +965,93 @@ async function downloadInfo(d) {
   return o;
 }
 
+/* ------------------------------------------------------------- containers */
+
+async function containerCapabilities() {
+  var api = B.contextualIdentities;
+  if (!api || !['query', 'create', 'update', 'remove'].every(function (m) { return typeof api[m] === 'function'; })) return [];
+  try { await call(api, 'query', {}); } catch (e) { return []; }
+  return ['containers.query', 'containers.create', 'containers.update', 'containers.remove'];
+}
+
+function containerStoreId(value, identityOnly) {
+  var pattern = identityOnly ? /^firefox-container-[1-9]\d*$/ : /^firefox-(?:default|private|container-[1-9]\d*)$/;
+  if (typeof value !== 'string' || !pattern.test(value)) throw be('INVALID_PARAMS', 'Invalid cookieStoreId' + (identityOnly ? ': default/private stores cannot be modified' : ''));
+  return value;
+}
+
+function containerDetails(p, create) {
+  var details = {};
+  ['name', 'color', 'icon'].forEach(function (key) {
+    if (p[key] === undefined && !create) return;
+    if (typeof p[key] !== 'string' || !p[key].trim() || p[key].length > (key === 'name' ? 250 : 64)) throw be('INVALID_PARAMS', 'Container ' + key + ' must be a nonempty string');
+    details[key] = p[key].trim();
+  });
+  if (!Object.keys(details).length) throw be('INVALID_PARAMS', 'Supply at least one of name, color or icon');
+  return details;
+}
+
+async function existingContainer(id) {
+  containerStoreId(id, true);
+  var identities = await queryContainers({});
+  if (!identities.some(function (identity) { return identity.cookieStoreId === id; })) throw be('INVALID_PARAMS', 'No container with cookieStoreId ' + id);
+}
+
+async function queryContainers(query) {
+  try { return await call(B.contextualIdentities, 'query', query); }
+  catch (e) { throw be('NOT_SUPPORTED', 'Firefox containers are unavailable or disabled: ' + (e.message || e)); }
+}
+
+function containerActive(ctx) {
+  if (paused) throw be('PAUSED', 'The user paused AI control in Foxhand.');
+  if (ctx && ctx.signal.aborted) throw be('CANCELLED', 'Container operation cancelled');
+}
+
+async function validateContainerDetails(details) {
+  for (var pair of [['color', 'getSupportedColors'], ['icon', 'getSupportedIcons']]) {
+    if (details[pair[0]] === undefined || !B.contextualIdentities || typeof B.contextualIdentities[pair[1]] !== 'function') continue;
+    var supported = await call(B.contextualIdentities, pair[1]);
+    if (!supported.some(function (value) { return value[pair[0]] === details[pair[0]]; })) throw be('INVALID_PARAMS', 'Unsupported container ' + pair[0] + ': use container_query to see supported identifiers');
+  }
+}
+
 /* ---------------------------------------------------------------- handlers */
 
 var handlers = {
   'browser.info': async function () {
     var hello = (await buildHello()).hello;
     return { browser: hello.browser, capabilities: hello.capabilities };
+  },
+  'containers.query': async function (p, ctx) {
+    var query = {};
+    if (p.name !== undefined) query.name = containerDetails({ name: p.name }, false).name;
+    var result = { containers: await queryContainers(query) };
+    if (B.contextualIdentities && typeof B.contextualIdentities.getSupportedColors === 'function') result.supportedColors = (await call(B.contextualIdentities, 'getSupportedColors')).map(function (value) { return value.color; });
+    if (B.contextualIdentities && typeof B.contextualIdentities.getSupportedIcons === 'function') result.supportedIcons = (await call(B.contextualIdentities, 'getSupportedIcons')).map(function (value) { return value.icon; });
+    containerActive(ctx);
+    return result;
+  },
+  'containers.create': async function (p, ctx) {
+    var details = containerDetails(p, true);
+    if (!B.contextualIdentities || typeof B.contextualIdentities.create !== 'function') throw be('NOT_SUPPORTED', 'Firefox containers are unavailable');
+    await queryContainers({});
+    await validateContainerDetails(details);
+    containerActive(ctx);
+    return await call(B.contextualIdentities, 'create', details);
+  },
+  'containers.update': async function (p, ctx) {
+    var details = containerDetails(p, false);
+    await existingContainer(p.cookieStoreId);
+    await validateContainerDetails(details);
+    containerActive(ctx);
+    return await call(B.contextualIdentities, 'update', p.cookieStoreId, details);
+  },
+  'containers.remove': async function (p, ctx) {
+    if (CFG.confirmDestructive && p.confirm !== true) throw be('INVALID_PARAMS', 'Deleting a container deletes its cookies/logins and affects its open tabs; requires confirm:true');
+    await existingContainer(p.cookieStoreId);
+    containerActive(ctx);
+    await call(B.contextualIdentities, 'remove', p.cookieStoreId);
+    return { removed: p.cookieStoreId };
   },
   /* ---- inventory ---- */
   'tabs.list': async function (p) {
@@ -978,6 +1060,7 @@ var handlers = {
     return tabs.map(toTabInfo);
   },
   'tabs.query': async function (p) {
+    if (p.cookieStoreId !== undefined) containerStoreId(p.cookieStoreId, false);
     var tabs = await call(B.tabs, 'query', {});
     var urlRe = null, titleRe = null;
     var text = (p.query === undefined || p.query === null || p.query === '*') ? '' : String(p.query).trim().toLowerCase();
@@ -995,6 +1078,7 @@ var handlers = {
       if (p.pinned !== undefined && !!t.pinned !== !!p.pinned) return false;
       if (p.active !== undefined && !!t.active !== !!p.active) return false;
       if (p.windowId !== undefined && t.windowId !== Number(p.windowId)) return false;
+      if (p.cookieStoreId !== undefined && t.cookieStoreId !== p.cookieStoreId) return false;
       if (p.includeDiscarded === false && t.discarded) return false;
       if (text && (String(t.url || '') + ' ' + String(t.title || '')).toLowerCase().indexOf(text) < 0) return false;
       return true;
@@ -1010,6 +1094,7 @@ var handlers = {
 
   /* ---- tab management ---- */
   'tab.create': async function (p, ctx) {
+    if (p.cookieStoreId !== undefined && p.duplicateOf !== undefined && p.duplicateOf !== null) throw be('INVALID_PARAMS', 'cookieStoreId cannot be combined with duplicateOf; duplication keeps the source cookie store');
     if (p.duplicateOf !== undefined && p.duplicateOf !== null) {
       var src = await resolveTab(p.duplicateOf);
       var dup = await call(B.tabs, 'duplicate', src.id, p.active === false ? { active: false } : undefined);
@@ -1019,6 +1104,13 @@ var handlers = {
     if (p.windowId !== undefined) details.windowId = Number(p.windowId);
     if (p.url !== undefined) details.url = fixUrl(p.url);
     if (p.active !== undefined) details.active = !!p.active;
+    if (p.cookieStoreId !== undefined) {
+      details.cookieStoreId = containerStoreId(p.cookieStoreId, false);
+      var targetWindow = p.windowId !== undefined ? await call(B.windows, 'get', Number(p.windowId)) : await call(B.windows, 'getLastFocused');
+      if (!!targetWindow.incognito !== (details.cookieStoreId === 'firefox-private')) throw be('INVALID_PARAMS', 'The cookie store and target window must agree on private browsing; specify windowId for a private store');
+      if (/^firefox-container-/.test(details.cookieStoreId)) await existingContainer(details.cookieStoreId);
+      containerActive(ctx);
+    }
     var waiter = details.url && p.waitForLoad ? tabLoadWaiter(num(p.timeoutMs, 20000), ctx.signal, details.url) : null;
     var created;
     try {
@@ -1669,7 +1761,7 @@ async function buildHello() {
       profile: 'default',
       firefoxVersion: ffVersion,
       browser: await browserIdentity(),
-      capabilities: CAPABILITIES.slice(),
+      capabilities: CAPABILITIES.concat(await containerCapabilities()),
       paused: paused
     }
   };

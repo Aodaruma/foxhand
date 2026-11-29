@@ -50,6 +50,7 @@ export function registerTabTools(
         pinned: z.boolean().optional().describe("Only pinned (true) or unpinned (false) tabs"),
         audible: z.boolean().optional().describe("Only tabs playing sound"),
         windowId: z.number().int().positive().optional().describe("Only tabs in this window"),
+        cookieStoreId: z.string().regex(/^firefox-(?:default|private|container-[1-9]\d*)$/).optional().describe("Only tabs in this cookie store; get container ids with container_query"),
         includeDiscarded: z.boolean().optional().describe("Include unloaded (discarded) tabs (default true)"),
       },
     },
@@ -77,18 +78,20 @@ export function registerTabTools(
         duplicateOf: z.number().int().positive().optional().describe("Duplicate this tab instead of opening a URL"),
         active: z.boolean().optional().describe("Switch to the new tab (default true)"),
         windowId: z.number().int().positive().optional().describe("Open it in this window (default: the current one)"),
+        cookieStoreId: z.string().regex(/^firefox-(?:default|private|container-[1-9]\d*)$/).optional().describe("Cookie store to open in (container_query gives ids). Keeps that store's existing logins; cannot be combined with duplicateOf"),
         waitForLoad: waitForLoadField,
         timeoutMs: loadTimeoutField,
       },
     },
     async (args) => {
+      if (args.cookieStoreId !== undefined && args.duplicateOf !== undefined) return refusal("ERROR [INVALID_PARAMS]: cookieStoreId cannot be combined with duplicateOf; duplication keeps the source cookie store.");
       const wait = args.url !== undefined && args.waitForLoad !== false;
       const t = loadTimeout(args.timeoutMs);
       return text(
         await callBridge(
           bridge,
           "tab.create",
-          { url: args.url, duplicateOf: args.duplicateOf, active: args.active, windowId: args.windowId, waitForLoad: wait, timeoutMs: t },
+          { url: args.url, duplicateOf: args.duplicateOf, active: args.active, windowId: args.windowId, cookieStoreId: args.cookieStoreId, waitForLoad: wait, timeoutMs: t },
           { timeoutMs: t + 10000 },
         ),
       );

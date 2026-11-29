@@ -13,6 +13,7 @@ import { registerTabTools } from "./tabs.js";
 import { registerUnderstandTools } from "./understand.js";
 import { registerActTools } from "./act.js";
 import { registerBrowserTools } from "./browser.js";
+import { registerContainerTools } from "./containers.js";
 import { setPendingThought, withSignal } from "../bridge/thought.js";
 
 const optionalToolMethods: Record<string, string> = {
@@ -80,6 +81,7 @@ export function registerFirefoxTools(
   registerUnderstandTools(server, bridge, config);
   registerActTools(server, bridge, config);
   registerBrowserTools(server, bridge, config);
+  registerContainerTools(server, bridge, config);
 
   server.registerTool(
     "browser_info",

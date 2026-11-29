@@ -37,6 +37,7 @@
     "downloads",
     "sessions",
     "cookies",
+    "contextualIdentities",
     "<all_urls>"
   ],
   "background": {
